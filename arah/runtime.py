@@ -7,6 +7,7 @@ import re
 import logging
 import time
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -316,6 +317,36 @@ class Runtime:
             await push.notify(self.db, title, f"Sekarang {fmt_price(BY_KEY[k], q['price'])}. Lihat penyebabnya di Ringkasan.",
                               f"/#/a/{k}", f"move-{k}", kind="pasar")
 
+    async def open_push(self, market: str) -> None:
+        """Five minutes after the open (BEI 09.00 WIB, Wall Street 09.30 New York): the index's move and 1 USD in
+        rupiah, one message per market per day. A holiday or a feed that has no fresh minute bars sends nothing;
+        the BEI job runs again at 09.20 for when only the 15-minute delayed source is available."""
+        key, name, title = ("IHSG", "IHSG", "Bursa Indonesia buka") if market == "ID" else ("SPX", "S&P 500", "Wall Street buka")
+        day = datetime.now(panel.WIB if market == "ID" else ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+        if self.db.get(f"notified:open:{market}:{day}"):
+            return
+        try:
+            ix = await self.live.get(BY_KEY[key])
+        except Exception:
+            log.exception("open push: no %s price", key)
+            return
+        if not notif.fresh(ix.get("bars") or [], time.time()):
+            log.info("open push %s: no fresh bars yet (holiday or delayed feed)", market)
+            return
+        usd = usd_chg = None
+        try:
+            fx = await self.live.get(BY_KEY["USDIDR"])
+            usd, usd_chg = fx.get("last"), fx.get("chg_pct")
+        except Exception:
+            q = quote_info(self.db, BY_KEY["USDIDR"])
+            usd, usd_chg = (q["price"], q["chg1d"]) if q else (None, None)
+        if not notif.once(self.db, f"open:{market}:{day}"):
+            return
+        body = notif.open_text(name, ix["last"], ix.get("chg_pct"), usd, usd_chg)
+        if ix.get("delay_min") and ix.get("source") != "stockbit" and market == "ID":
+            body += " Harga tertunda 15 mnt."
+        await push.notify(self.db, title, body, "/#/", f"open-{market}", kind="buka")
+
     async def agenda_push(self) -> None:
         """19.00 WIB: tomorrow's important dates, in one message."""
         tomorrow = (datetime.now(panel.WIB) + timedelta(days=1)).date()
@@ -464,6 +495,12 @@ class Runtime:
         self.scheduler.add_job(self.daily, CronTrigger(hour=6, minute=40, timezone=tz), id="daily", misfire_grace_time=3600)
         self.scheduler.add_job(self.daily, CronTrigger(hour=17, minute=10, timezone=tz), id="daily_pm", misfire_grace_time=3600)
         self.scheduler.add_job(self.agenda_push, CronTrigger(hour=19, minute=0, timezone=tz), id="agenda_push", misfire_grace_time=1800)
+        # Five minutes after each open; BEI tries again at 09.20 in case only the delayed feed has today's prices.
+        for hh, mm, job_id in ((9, 5, "open_id"), (9, 20, "open_id_retry")):
+            self.scheduler.add_job(self.open_push, CronTrigger(day_of_week="mon-fri", hour=hh, minute=mm, timezone=tz), args=["ID"],
+                                   id=job_id, misfire_grace_time=600)
+        self.scheduler.add_job(self.open_push, CronTrigger(day_of_week="mon-fri", hour=9, minute=35, timezone="America/New_York"),
+                               args=["US"], id="open_us", misfire_grace_time=600)
         self.scheduler.add_job(self.validate_all, CronTrigger(day_of_week="sat", hour=3, timezone=tz), id="validate")
         self.scheduler.start()
 
