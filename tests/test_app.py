@@ -774,3 +774,20 @@ def test_today_change_uses_yesterdays_close_not_the_chart_start(db):
     db.x("UPDATE bars SET c=? WHERE symbol=? AND interval='1d' AND ts=?", (yday["c"] * 0.8, a.symbol, yday["ts"]))
     db.x("UPDATE quotes SET prev_close=? WHERE symbol=?", (today["c"] * 0.99, a.symbol))
     assert abs(quote_info(db, a)["chg1d"] - (1 / 0.99 - 1) * 100) < 1e-6
+
+
+def test_opening_bell_message_is_short_and_skips_holidays(db):
+    import asyncio
+    import time as _t
+
+    from arah import notif
+
+    assert notif.open_text("IHSG", 5366.123, 0.4234, 18190.4, 0.1) == "IHSG naik 0,42% ke 5.366,12. 1 USD = Rp 18.190 (naik 0,10%)."
+    assert notif.open_text("S&P 500", 7592.4, -1.2, 18190, None) == "S&P 500 turun 1,20% ke 7.592,40. 1 USD = Rp 18.190."
+    assert notif.open_text("IHSG", 5300, 0.0, None, None) == "IHSG datar di 5.300,00."
+    now = _t.time()
+    assert notif.fresh([{"t": now - 120}], now) and not notif.fresh([{"t": now - 3 * 86400}], now) and not notif.fresh([], now)
+    # The opening message is its own kind and still arrives inside the night's quiet hours (Wall Street opens ~21.30 WIB).
+    from datetime import datetime
+    assert notif.allowed(db, "buka", datetime(2026, 11, 16, 21, 35, tzinfo=notif.WIB).timestamp())
+    assert "buka" in notif.prefs(db)

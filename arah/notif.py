@@ -22,11 +22,13 @@ KINDS = {
     "harga": ("Peringatan harga", "Saat harga melewati batas yang Anda pasang."),
     "pilihan": ("Pilihan ARAH", "Saham pilihan menyentuh batas rugi atau target 1, pilihan baru, atau saatnya mengurangi."),
     "pantauan": ("Saham pantauan", "Keputusan ARAH untuk saham yang Anda pantau berubah."),
+    "buka": ("Pembukaan bursa", "5 menit setelah BEI dan Wall Street buka: indeks naik atau turun berapa, dan 1 USD berapa rupiah."),
     "pasar": ("Ringkasan pasar", "Pagi sebelum bursa buka, ringkasan penutupan, dan gerakan besar IHSG atau rupiah."),
     "agenda": ("Agenda besok", "Malam sebelum BI Rate, inflasi, rebalancing MSCI, atau keputusan The Fed."),
     "sistem": ("Koneksi data", "Saat Stockbit terputus dan harga jadi tertunda."),
 }
-QUIET_EXEMPT = {"harga", "pilihan", "pantauan"}
+# Wall Street opens at 20.30 (US summer) or 21.30 WIB (US winter), inside the quiet hours; the owner asked for that message, so it comes.
+QUIET_EXEMPT = {"harga", "pilihan", "pantauan", "buka"}
 QUIET = (21, 6)
 BIG_MOVE = {"IHSG": 2.0, "USDIDR": 1.0}  # percent in a day
 
@@ -83,3 +85,28 @@ def pick_hits(rows: list[dict], price_of) -> list[tuple[dict, str, float]]:
         elif p >= r["t1"]:
             out.append((r, "target", p))
     return out
+
+
+def _id(x: float, d: int) -> str:
+    return f"{x:,.{d}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def open_text(index: str, last: float, chg: float | None, usd: float | None, usd_chg: float | None, decimals: int = 2) -> str:
+    """"IHSG naik 0,42% ke 5.366,12. 1 USD = Rp 18.190 (naik 0,10%)." Plain and short; missing parts are left out."""
+    if chg is None:
+        head = f"{index} di {_id(last, decimals)}."
+    elif abs(chg) < 0.005:
+        head = f"{index} datar di {_id(last, decimals)}."
+    else:
+        head = f"{index} {'naik' if chg > 0 else 'turun'} {_id(abs(chg), 2)}% ke {_id(last, decimals)}."
+    if usd:
+        tail = f" 1 USD = Rp {_id(usd, 0)}"
+        if usd_chg is not None and abs(usd_chg) >= 0.005:
+            tail += f" ({'naik' if usd_chg > 0 else 'turun'} {_id(abs(usd_chg), 2)}%)"
+        head += tail + "."
+    return head
+
+
+def fresh(bars: list[dict], now: float, within: int = 30 * 60) -> bool:
+    """True when the newest minute bar is recent: the exchange really opened (not a holiday or a stale feed)."""
+    return bool(bars) and now - bars[-1]["t"] <= within
