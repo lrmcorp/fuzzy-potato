@@ -865,3 +865,42 @@ def test_edge_research_uses_no_future_data_and_counts_overlap(db):
     assert {s["key"] for s in r["ID"]["setups"]} == set(edge.SETUPS) and r["US"]["index"] == "S&P 500"
     one = r["ID"]["setups"][0]["h"]["21"]
     assert set(one["setup"]) == {"all", "up", "down"} and one["base"]["all"]["n"] > 0
+
+
+def test_crypto_sources_parse_real_payloads_and_fall_back(db, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from arah import regime
+
+    # Shapes copied from the live APIs on 16 Nov 2026.
+    okx = {"code": "0", "data": [{"instId": "BTC-USDT-SWAP", "fundingRate": "-0.0000334016515077"}]}
+    paprika = {"bitcoin_dominance_percentage": 56.79}
+    lore = [{"btc_d": "58.88", "eth_d": "10.07"}]
+    gecko = {"data": {"market_cap_percentage": {"btc": 59.39}}}
+    assert regime._funding_okx(okx) == {"BTC": -0.0000334016515077}
+    assert regime._dom_paprika(paprika) == 56.79 and regime._dom_coinlore(lore) == 58.88 and regime._dom_coingecko(gecko) == 59.39
+    assert regime._funding_binance([{"symbol": "BTCUSDT", "lastFundingRate": "0.0001"}, {"symbol": "XRPUSDT", "lastFundingRate": "1"}]) == {"BTC": 0.0001}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        h = req.url.host
+        if h == "fapi.binance.com":
+            return httpx.Response(451, json={"code": 0, "msg": "Service unavailable from a restricted location"})
+        if h == "www.okx.com":
+            inst = req.url.params["instId"]
+            return httpx.Response(200, json={"data": [{"instId": inst, "fundingRate": "0.0001"}]})
+        if h == "api.coingecko.com":
+            return httpx.Response(429, json={})
+        if h == "api.coinpaprika.com":
+            return httpx.Response(200, json=paprika)
+        return httpx.Response(200, json=lore)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(regime.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    rep = asyncio.run(regime.refresh_crypto_inputs(db, force=True))
+    assert [(x["source"], x["ok"]) for x in rep["funding"]] == [("Binance", False), ("OKX", True)]
+    assert rep["funding"][0]["error"] == "HTTP 451"
+    assert [x["ok"] for x in rep["dominance"]] == [False, True, True]
+    c = regime.crypto_condition(db)
+    assert c["sources"]["funding"] == "OKX" and abs(c["funding"] - 0.0001) < 1e-12 and c["sources"]["dominance"] in ("CoinPaprika", "CoinLore")

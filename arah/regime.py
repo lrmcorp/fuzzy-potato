@@ -292,29 +292,106 @@ def crypto_score(btc: np.ndarray, eth: np.ndarray, funding: float | None, domina
             "weights": {k: round(CRYPTO_WEIGHTS[k] * 100 / total_w) for k in have}}
 
 
-async def refresh_crypto_inputs(db: DB) -> None:
-    """Funding (Binance futures, public) and BTC dominance (CoinGecko, public), at most once an hour; either may fail
-    and its part of the score is then left out."""
-    if time.time() - (db.get("crypto_inputs_at") or 0) < 3600:
-        return
+# Each input has a chain of public, keyless sources, tried in order. Binance answers 451 and Bybit 403 from some
+# server locations (their terms restrict certain regions), so OKX, CoinPaprika and CoinLore stand behind them, and
+# the owner's Cloudflare relay (deploy/cloudflare/worker.js) is the last try for Binance and CoinGecko.
+def _funding_binance(d) -> dict:
+    return {x["symbol"][:3]: float(x["lastFundingRate"]) for x in d if x.get("symbol") in ("BTCUSDT", "ETHUSDT")}
+
+
+def _funding_okx(d) -> dict:
+    row = (d.get("data") or [{}])[0]
+    return {row["instId"][:3]: float(row["fundingRate"])} if row.get("fundingRate") not in (None, "") else {}
+
+
+def _funding_bybit(d) -> dict:
+    rows = ((d.get("result") or {}).get("list") or [])
+    return {r["symbol"][:3]: float(r["fundingRate"]) for r in rows if r.get("fundingRate")}
+
+
+def _dom_coingecko(d) -> float:
+    return float(d["data"]["market_cap_percentage"]["btc"])
+
+
+def _dom_paprika(d) -> float:
+    return float(d["bitcoin_dominance_percentage"])
+
+
+def _dom_coinlore(d) -> float:
+    return float(d[0]["btc_d"])
+
+
+def _sources():
+    from .data import relay
+
+    rh = relay.headers()
+    funding = [
+        ("Binance", [("https://fapi.binance.com/fapi/v1/premiumIndex", {})], _funding_binance),
+        ("OKX", [("https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP", {}),
+                 ("https://www.okx.com/api/v5/public/funding-rate?instId=ETH-USDT-SWAP", {})], _funding_okx),
+        ("Bybit", [("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT", {}),
+                   ("https://api.bybit.com/v5/market/tickers?category=linear&symbol=ETHUSDT", {})], _funding_bybit),
+    ]
+    dominance = [
+        ("CoinGecko", "https://api.coingecko.com/api/v3/global", {}, _dom_coingecko),
+        ("CoinPaprika", "https://api.coinpaprika.com/v1/global", {}, _dom_paprika),
+        ("CoinLore", "https://api.coinlore.net/api/global/", {}, _dom_coinlore),
+    ]
+    if relay.ON:
+        funding.append(("Binance via relay", [(relay.base("binance", "") + "/fapi/v1/premiumIndex", rh)], _funding_binance))
+        dominance.append(("CoinGecko via relay", relay.base("coingecko", "") + "/api/v3/global", rh, _dom_coingecko))
+    return funding, dominance
+
+
+async def refresh_crypto_inputs(db: DB, force: bool = False) -> dict:
+    """Funding and BTC dominance, at most once an hour. Returns, and stores, what each source answered, so the app
+    can show which one is in use and why the others are not."""
+    if not force and time.time() - (db.get("crypto_inputs_at") or 0) < 3600:
+        return db.get("crypto_sources") or {}
     db.set("crypto_inputs_at", int(time.time()))
-    async with httpx.AsyncClient(timeout=15) as client:
-        try:
-            r = await client.get("https://fapi.binance.com/fapi/v1/premiumIndex")
-            rows = {x["symbol"]: float(x["lastFundingRate"]) for x in r.json() if x.get("symbol") in ("BTCUSDT", "ETHUSDT")}
-            if rows:
-                db.set("crypto_funding", {"at": int(time.time()), "avg": sum(rows.values()) / len(rows), "by": rows})
-        except Exception as e:
-            log.info("funding unavailable: %s", e)
-        try:
-            r = await client.get("https://api.coingecko.com/api/v3/global")
-            dom = float(r.json()["data"]["market_cap_percentage"]["btc"])
-            hist = [x for x in (db.get("btc_dominance") or []) if time.time() - x["at"] < 40 * 86400]
+    funding_chain, dom_chain = _sources()
+    report: dict = {"at": int(time.time()), "funding": [], "dominance": []}
+    async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "Mozilla/5.0"}) as client:
+        for name, calls, parse in funding_chain:
+            try:
+                rates: dict = {}
+                for url, hdr in calls:
+                    r = await client.get(url, headers=hdr)
+                    if r.status_code != 200:
+                        raise RuntimeError(f"HTTP {r.status_code}")
+                    rates |= parse(r.json())
+                if not rates:
+                    raise RuntimeError("tanpa angka")
+                db.set("crypto_funding", {"at": int(time.time()), "avg": sum(rates.values()) / len(rates), "by": rates, "source": name})
+                report["funding"].append({"source": name, "ok": True})
+                break
+            except Exception as e:
+                report["funding"].append({"source": name, "ok": False, "error": str(e)[:80]})
+        for name, url, hdr, parse in dom_chain:
+            try:
+                r = await client.get(url, headers=hdr)
+                if r.status_code != 200:
+                    raise RuntimeError(f"HTTP {r.status_code}")
+                dom = parse(r.json())
+            except Exception as e:
+                report["dominance"].append({"source": name, "ok": False, "error": str(e)[:80]})
+                continue
+            # One series per source: their definitions differ by a few points, so they are never mixed.
+            key = "btc_dominance:" + name.replace(" via relay", "")
+            hist = [x for x in (db.get(key) or []) if time.time() - x["at"] < 40 * 86400]
             day = time.strftime("%Y-%m-%d")
             hist = [x for x in hist if x.get("day") != day] + [{"at": int(time.time()), "day": day, "v": dom}]
-            db.set("btc_dominance", hist[-40:])
-        except Exception as e:
-            log.info("dominance unavailable: %s", e)
+            db.set(key, hist[-40:])
+            report["dominance"].append({"source": name, "ok": True})
+        # Every reachable source keeps its own series; the score uses the longest, so a source that is briefly
+        # rate-limited does not break the 30-day trend.
+        lens = {n: len(db.get("btc_dominance:" + n) or []) for n in ("CoinGecko", "CoinPaprika", "CoinLore")}
+        best = max(lens, key=lambda n: lens[n])
+        if lens[best]:
+            db.set("btc_dominance_source", best)
+    db.set("crypto_sources", report)
+    log.info("crypto inputs: %s", report)
+    return report
 
 
 def crypto_condition(db: DB) -> dict:
@@ -323,9 +400,14 @@ def crypto_condition(db: DB) -> dict:
     btc = load_bars(db, BY_KEY["BTC"].symbol, "1d", 400)["c"]
     eth = load_bars(db, BY_KEY["ETH"].symbol, "1d", 400)["c"]
     f = db.get("crypto_funding") or {}
-    dom = [x["v"] for x in (db.get("btc_dominance") or [])][-31:]
+    src = db.get("btc_dominance_source") or "CoinGecko"
+    dom = [x["v"] for x in (db.get("btc_dominance:" + src) or [])][-31:]
     out = crypto_score(btc, eth, f.get("avg") if f and time.time() - f.get("at", 0) < 3 * 86400 else None, dom)
     out["funding"] = f.get("avg")
     out["dominance"] = dom[-1] if dom else None
+    out["dominance_days"] = len(dom)
+    srcs = db.get("crypto_sources") or {}
+    out["sources"] = {"funding": f.get("source"), "dominance": src if dom else None, "at": srcs.get("at"),
+                      "tried": {k: srcs.get(k, []) for k in ("funding", "dominance")}}
     out["source"] = "Diadaptasi dari tradermonty/claude-trading-skills (MIT)"
     return out
