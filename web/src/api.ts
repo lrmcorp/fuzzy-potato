@@ -232,7 +232,7 @@ export const api = {
   pushInfo: () => call<PushInfo>('/api/push/key'),
   pushSubscribe: (sub: PushSubscriptionJSON) => call<{devices: number}>('/api/push/subscribe', {method: 'POST', body: JSON.stringify(sub)}),
   pushUnsubscribe: (endpoint: string) => call<{devices: number}>('/api/push/unsubscribe', {method: 'POST', body: JSON.stringify({endpoint})}),
-  pushTest: () => call<{sent: number}>('/api/push/test', {method: 'POST'}),
+  pushTest: () => call<{sent: number; devices: number; errors: {host: string; status: number | null; error: string}[]}>('/api/push/test', {method: 'POST'}),
   search: (q: string) => call<{q: string; items: QuickRow[]}>(`/api/search?q=${encodeURIComponent(q)}`),
   watchlist: () => call<{items: QuickRow[]}>('/api/watchlist'),
   watch: (key: string, on: boolean) => call<{items: string[]; on: boolean}>('/api/watchlist', {method: 'POST', body: JSON.stringify({key, on})}),

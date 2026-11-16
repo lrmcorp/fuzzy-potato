@@ -49,8 +49,18 @@ function PushCard() {
     try { setState(await fn()); } catch { toast({text: 'Notifikasi belum bisa dinyalakan. Coba lagi.'}); } finally { setBusy(false); }
   };
   const test = async () => {
-    try { const r = await api.pushTest(); toast({text: r.sent ? 'Tes terkirim.' : 'Tes belum sampai. Coba nyalakan ulang.'}); }
-    catch { toast({text: 'Tunggu sebentar sebelum tes lagi.'}); }
+    try {
+      const r = await api.pushTest();
+      if (r.sent) toast({text: `Tes terkirim ke ${r.sent} perangkat. Notifikasi muncul dalam beberapa detik.`});
+      else if (!r.devices) toast({text: 'HP ini belum terdaftar di server. Ketuk Matikan, lalu Nyalakan notifikasi lagi.'});
+      else {
+        const e = r.errors[0];
+        toast({text: `Ditolak layanan notifikasi${e?.status ? ` (${e.status})` : ''}. Ketuk Matikan, lalu Nyalakan notifikasi lagi.`});
+      }
+    } catch (e) {
+      const s = (e as {status?: number}).status;
+      toast({text: s === 429 ? 'Tunggu 10 detik sebelum tes lagi.' : 'Server belum bisa mengirim tes. Coba lagi sebentar lagi.'});
+    }
   };
   return (
     <section className="card" aria-labelledby="push-h">

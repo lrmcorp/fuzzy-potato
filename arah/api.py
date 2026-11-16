@@ -664,10 +664,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None, backgroun
     @app.post("/api/push/test", dependencies=[Depends(auth)])
     async def push_test():
         from . import push
-        if time.time() - (db.get("push_test_at") or 0) < 30:
+        if time.time() - (db.get("push_test_at") or 0) < 10:
             raise HTTPException(429, "wait a moment")
         db.set("push_test_at", int(time.time()))
-        return {"sent": await push.notify(db, "ARAH: tes", "Notifikasi berfungsi.", "/#/peringatan", "test")}
+        sent = await push.notify(db, "ARAH: tes", "Notifikasi berfungsi.", "/#/peringatan", "test")
+        last = db.get("push_last") or {}
+        return {"sent": sent, "devices": len(push.subscriptions(db)), "errors": last.get("errors", []) if sent == 0 else []}
 
     @app.get("/api/probe/stockbit", dependencies=[Depends(auth)])
     async def stockbit_probe(path: str | None = Query(None, max_length=300)):
