@@ -5,7 +5,7 @@ import {compact} from './market';
 import {useLoad} from './hooks';
 import {useT} from './i18n';
 import {ChangeText, Icon, Mark, Seg, Sheet, Skeleton, SourceLine, Sparkline, Term, VerdictTag} from './ui';
-import type {RiskProfile} from './api';
+import type {MarketCond, RiskProfile} from './api';
 
 const DIRTAG = {
   naik: {key: 'naik', label: 'Naik', icon: 'up', tone: 'green'},
@@ -113,9 +113,22 @@ function Accuracy({r}: {r?: RecordInfo}) {
   );
 }
 
-function RegionCol({id, title, href, sentence, card, tiles, news, h, hidden, controls}: {
+/** One line: the market's condition and how much may sit in stocks; the detail is in Pasar, Kondisi. */
+function CondRow({c}: {c?: MarketCond | null}) {
+  if (!c) return null;
+  const tone = {normal: 'green', waspada: 'grey', tinggi: 'orange', parah: 'orange'}[c.risk.key] ?? 'grey';
+  return (
+    <a className="cond-row" href="#/pasar/kondisi">
+      <span className={`tag tag-${tone}`}>{c.risk.label}</span>
+      <span className="cond-txt">{c.exposure.posture} · saham maks {c.exposure.cap}%</span>
+      <Icon name="chevron" className="chev-r" />
+    </a>
+  );
+}
+
+function RegionCol({id, title, href, sentence, card, tiles, news, h, hidden, controls, cond}: {
   id: string; title: string; href: string; sentence?: string | null; card?: SimpleCard | null; tiles: TileData[];
-  news?: PanelInfo['news']['ID']; h: string; hidden: boolean; controls: React.ReactNode}) {
+  news?: PanelInfo['news']['ID']; h: string; hidden: boolean; controls: React.ReactNode; cond?: MarketCond | null}) {
   return (
     <section className={`region${hidden ? ' off' : ''}`} id={`region-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`}>
       <a className="region-lbl d-only" href={href}>{title}</a>
@@ -126,6 +139,7 @@ function RegionCol({id, title, href, sentence, card, tiles, news, h, hidden, con
         {controls}
       </div>
       <div className="tiles">{tiles.map(t => <Tile key={t.label} t={t} />)}</div>
+      <CondRow c={cond} />
       <NewsRow n={news} compact />
     </section>
   );
@@ -360,6 +374,7 @@ export function HomePage({onAuth, pulse}: {onAuth: () => void; pulse: PulseInfo 
   });
   const b = useLoad(api.brief, [], onAuth);
   const pn = useLoad(() => api.panel(h), [h], onAuth);
+  const kd = useLoad(api.kondisi, [], onAuth);
   const other = useLoad(() => (h === '1m' ? Promise.resolve(null) : api.simple(h)), [h], onAuth);
   const brief = b.data?.brief;
   const simple: Simple | null | undefined = h === '1m' ? brief?.simple : other.data;
@@ -413,9 +428,9 @@ export function HomePage({onAuth, pulse}: {onAuth: () => void; pulse: PulseInfo 
         </div>
         <div className="regions">
           <RegionCol id="ID" title="Indonesia · IHSG" href="#/a/IHSG" sentence={simple?.headline ?? brief.headline.id} card={ind}
-            tiles={tilesOf('ID', ind)} news={pn.data?.news.ID} h={h} hidden={region !== 'ID'} controls={seg} />
+            tiles={tilesOf('ID', ind)} news={pn.data?.news.ID} h={h} hidden={region !== 'ID'} controls={seg} cond={kd.data?.ID} />
           <RegionCol id="US" title="Amerika Serikat · S&P 500" href="#/a/SPX" sentence={simple?.headline_us} card={us}
-            tiles={tilesOf('US', us)} news={pn.data?.news.US} h={h} hidden={region !== 'US'} controls={seg} />
+            tiles={tilesOf('US', us)} news={pn.data?.news.US} h={h} hidden={region !== 'US'} controls={seg} cond={kd.data?.US} />
         </div>
         <div className="m-only hero-acc"><Accuracy r={b.data?.record} /></div>
       </section>

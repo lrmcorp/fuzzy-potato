@@ -67,6 +67,8 @@ export function SimPage({onAuth}: {onAuth: () => void}) {
   const [text, setText] = useState(() => load('arah.sim.modal', '10.000.000'));
   const [market, setMarket] = useState<'ID' | 'US'>(() => (load('arah.sim.market', 'ID') === 'US' ? 'US' : 'ID'));
   const [h, setH] = useState('1m');
+  const [follow, setFollow] = useState(() => load('arah.sim.follow', '1') === '1');
+  const [risk, setRisk] = useState(() => Number(load('arah.sim.risk', '1')) || 1);
   const [res, setRes] = useState<SimResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -75,15 +77,15 @@ export function SimPage({onAuth}: {onAuth: () => void}) {
   // Recalculate shortly after typing stops, so the numbers follow the input without a button.
   useEffect(() => {
     if (capital <= 0) { setRes(null); return; }
-    save('arah.sim.modal', text); save('arah.sim.market', market);
+    save('arah.sim.modal', text); save('arah.sim.market', market); save('arah.sim.follow', follow ? '1' : '0'); save('arah.sim.risk', String(risk));
     const id = window.setTimeout(async () => {
       setBusy(true); setErr(null);
-      try { setRes(await api.simulate(capital, market)); }
+      try { setRes(await api.simulate(capital, market, follow, risk)); }
       catch (e) { if ((e as {status?: number}).status === 401) onAuth(); else setErr('Simulasi gagal dihitung. Coba lagi.'); }
       finally { setBusy(false); }
     }, 400);
     return () => window.clearTimeout(id);
-  }, [capital, market]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [capital, market, follow, risk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const t = res?.total?.[h];
   const maxCost = useMemo(() => Math.max(1, ...(res?.items ?? []).map(i => i.cost)), [res]);
@@ -111,6 +113,18 @@ export function SimPage({onAuth}: {onAuth: () => void}) {
           <span id="sim-hint" className="caption">
             Urutan saham: profil {res?.profile ?? 'sedang'} · <a href="#/pasar/pilihan">ubah</a>
           </span>
+        </div>
+        <label className="switch-row sim-switch">
+          <span><b>Ikuti kondisi pasar</b><span className="caption">
+            {res?.sizing?.cap != null
+              ? `Kondisi ${market === 'ID' ? 'IHSG' : 'S&P 500'}: ${res.sizing.risk}. Saham maksimal ${res.sizing.cap}% dari modal, sisanya kas.`
+              : 'Hanya porsi yang diizinkan kondisi pasar yang dibelikan saham.'} <a href="#/pasar/kondisi">Lihat kondisi</a></span></span>
+          <input type="checkbox" role="switch" checked={follow} onChange={() => setFollow(!follow)} />
+        </label>
+        <div className="sim-risk">
+          <span className="caption">Rugi maksimal per saham bila batas rugi kena</span>
+          <Seg label="Risiko per saham" value={String(risk)} onChange={v => setRisk(Number(v))}
+            options={[{key: '0.5', text: '0,5% modal'}, {key: '1', text: '1% modal'}, {key: '2', text: '2% modal'}]} />
         </div>
       </section>
 

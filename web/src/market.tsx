@@ -2,6 +2,7 @@
 import {Fragment, useState} from 'react';
 import {api, type MarketRow, type RecCard, type Simple} from './api';
 import {openAlertSheet} from './alertsheet';
+import {KondisiPage} from './kondisi';
 import {KursFocus} from './kurs';
 import {useLoad} from './hooks';
 import {useT} from './i18n';
@@ -9,7 +10,7 @@ import {ChangeText, Icon, Seg, Skeleton, SourceLine, Sparkline, Term, VerdictTag
 import type {RiskProfile} from './api';
 
 const SEGS = [
-  {key: 'pilihan', text: 'Pilihan ARAH'}, {key: 'saham', text: 'Saham'}, {key: 'indeks', text: 'Indeks'},
+  {key: 'pilihan', text: 'Pilihan ARAH'}, {key: 'kondisi', text: 'Kondisi'}, {key: 'saham', text: 'Saham'}, {key: 'indeks', text: 'Indeks'},
   {key: 'kurs', text: 'Kurs'}, {key: 'komoditas', text: 'Komoditas'},
 ];
 const GROUP: Record<string, string> = {indeks: 'index', kurs: 'fx', komoditas: 'commodity'};
@@ -305,6 +306,7 @@ export function MarketPage({onAuth, seg, paused, pick}: {onAuth: () => void; seg
       {current === 'saham' && <Seg label="Bursa" value={mkt} onChange={v => setMkt(v as 'ID' | 'US')} options={[{key: 'ID', text: 'Indonesia'}, {key: 'US', text: 'Amerika'}]} />}
       {current === 'pilihan' ? <Picks onAuth={onAuth} paused={paused} />
         : current === 'saham' ? <Quotes key={mkt} group={mkt === 'ID' ? 'stock_id' : 'stock_us'} onAuth={onAuth} paused={paused} />
+        : current === 'kondisi' ? <KondisiPage onAuth={onAuth} />
         : current === 'kurs' ? <><KursFocus onAuth={onAuth} pick={pick} /><h2 className="picks-head">Semua kurs</h2><Quotes key={current} group={GROUP[current]} onAuth={onAuth} paused={paused} /></>
         : <Quotes key={current} group={GROUP[current]} onAuth={onAuth} paused={paused} />}
     </>
