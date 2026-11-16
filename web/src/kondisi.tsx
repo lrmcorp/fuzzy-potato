@@ -87,6 +87,12 @@ function CryptoCard({c}: {c: CryptoCond}) {
         {c.drawdown != null && `Bitcoin ${Math.abs(c.drawdown).toLocaleString('id-ID', {maximumFractionDigits: 0})}% di bawah puncak setahun. `}
         Bagian tanpa data dilewati dan bobotnya dibagi ke bagian lain.
       </p>
+      <p className="caption" style={{margin: 0}}>
+        Sumber funding: {c.sources?.funding ?? '—'} · dominasi: {c.sources?.dominance ?? '—'}
+        {c.dominance_days != null && c.dominance_days < 20 ? ` (riwayat ${c.dominance_days} hari; aktif setelah 20 hari)` : ''}
+        {(c.sources?.tried.funding ?? []).filter(t => !t.ok).length > 0 &&
+          ` · tidak bisa dipakai: ${[...(c.sources?.tried.funding ?? []), ...(c.sources?.tried.dominance ?? [])].filter(t => !t.ok).map(t => `${t.source} (${t.error})`).join(', ')}`}
+      </p>
     </section>
   );
 }

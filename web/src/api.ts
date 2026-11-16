@@ -172,7 +172,9 @@ export interface MarketCond {market: string; index: string; risk: {key: string; 
   breadth: {n: number; above50: number | null; above200: number | null; up_today: number | null};
   exposure: {cap: number; posture: string; why: string[]}; source: string}
 export interface CryptoCond {score: number | null; zone?: string; parts: Record<string, number | null>; weights: Record<string, number>;
-  drawdown?: number | null; funding?: number | null; dominance?: number | null}
+  drawdown?: number | null; funding?: number | null; dominance?: number | null; dominance_days?: number;
+  sources?: {funding: string | null; dominance: string | null; at: number | null;
+    tried: {funding: {source: string; ok: boolean; error?: string}[]; dominance: {source: string; ok: boolean; error?: string}[]}}}
 export interface Kondisi {ID: MarketCond | null; US: MarketCond | null; crypto: CryptoCond}
 export interface EdgeStat {n: number; avg: number; median: number; hit: number; sd: number}
 type ByRegime<T> = {all: T; up: T; down: T}

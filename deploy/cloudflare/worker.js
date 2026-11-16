@@ -13,12 +13,17 @@
 const UPSTREAM = {
   yahoo: ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'],
   stockbit: ['https://exodus.stockbit.com'],
+  // Crypto inputs for the market-condition page, for a server whose location Binance refuses (HTTP 451).
+  binance: ['https://fapi.binance.com'],
+  coingecko: ['https://api.coingecko.com'],
 };
 const ALLOW = {
   yahoo: [/^\/v8\/finance\/chart\/[^/]+$/, /^\/ws\/fundamentals-timeseries\/v1\/finance\/timeseries\/[^/]+$/],
   stockbit: [/^\/charts\//, /^\/company-price-feed\//, /^\/marketdetectors\//, /^\/order-trade\/broker\//,
     /^\/order-trade\/running-trade/, /^\/order-trade\/trade-book\//, /^\/findata-view\/foreign-domestic\//,
     /^\/insider\/company\//, /^\/stream\/v3\/symbol\//],
+  binance: [/^\/fapi\/v1\/premiumIndex$/],
+  coingecko: [/^\/api\/v3\/global$/],
 };
 const STOCKBIT_REFRESH = '/login/refresh';
 
