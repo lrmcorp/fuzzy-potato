@@ -14,7 +14,27 @@ import time
 from .db import DB
 
 log = logging.getLogger("arah.push")
-CONTACT = "mailto:owner@arah.invalid"  # required by the protocol; no real address is shared
+def _contact() -> str:
+    """The VAPID "sub" claim. Apple's push service rejects one that is not a real https: or mailto: address, so the
+    app's own public address is used when set; otherwise a reserved example address (no personal data either way)."""
+    import os
+
+    url = os.environ.get("ARAH_PUBLIC_URL", "").strip().rstrip("/")
+    return url if url.startswith("https://") else "mailto:push@example.com"
+
+
+_VAPID: dict = {}
+
+
+def _vapid(db: DB):
+    """The signing key as py_vapid reads it. pywebpush cannot parse a PEM string itself ("Could not deserialize key
+    data"), which made every push fail before it was sent."""
+    from py_vapid import Vapid
+
+    pem = _keys(db)["private_pem"]
+    if _VAPID.get("pem") != pem:
+        _VAPID.update(pem=pem, v=Vapid.from_pem(pem.encode()))
+    return _VAPID["v"]
 
 
 def _keys(db: DB) -> dict:
@@ -57,19 +77,25 @@ def unsubscribe(db: DB, endpoint: str) -> None:
     db.set("push_subs", [s for s in subscriptions(db) if s["endpoint"] != endpoint])
 
 
-def _send_one(db: DB, sub: dict, payload: str) -> bool:
+def _send_one(db: DB, sub: dict, payload: str) -> dict:
+    """One device. Never raises: the result says whether the push service took it and, if not, why."""
     from pywebpush import WebPushException, webpush
 
+    host = sub["endpoint"].split("/")[2] if "//" in sub["endpoint"] else "?"
     try:
         webpush(subscription_info={"endpoint": sub["endpoint"], "keys": sub["keys"]}, data=payload,
-                vapid_private_key=_keys(db)["private_pem"], vapid_claims={"sub": CONTACT}, ttl=6 * 3600, timeout=15)
-        return True
+                vapid_private_key=_vapid(db), vapid_claims={"sub": _contact()}, ttl=6 * 3600, timeout=15)
+        return {"ok": True, "host": host}
     except WebPushException as e:
         status = getattr(e.response, "status_code", None)
         if status in (404, 410):
             unsubscribe(db, sub["endpoint"])
-        log.warning("push failed (%s): %s", status, str(e)[:120])
-        return False
+        text = (e.response.text if e.response is not None else str(e))[:160]
+        log.warning("push to %s failed (%s): %s", host, status, text)
+        return {"ok": False, "host": host, "status": status, "error": text}
+    except Exception as e:  # a bad key, a network error: reported, not raised
+        log.warning("push to %s failed: %s", host, e)
+        return {"ok": False, "host": host, "status": None, "error": f"{type(e).__name__}: {str(e)[:140]}"}
 
 
 async def notify(db: DB, title: str, body: str, url: str = "/", tag: str | None = None, kind: str | None = None) -> int:
@@ -84,7 +110,9 @@ async def notify(db: DB, title: str, body: str, url: str = "/", tag: str | None 
     if not subs:
         return 0
     payload = json.dumps({"title": title[:80], "body": body[:240], "url": url, "tag": tag or url})
-    sent = await asyncio.gather(*(asyncio.to_thread(_send_one, db, s, payload) for s in subs))
-    log.info("push sent to %d of %d devices", sum(sent), len(subs))
-    db.set("push_last", {"at": int(time.time()), "title": title[:80], "sent": sum(sent)})
-    return sum(sent)
+    results = await asyncio.gather(*(asyncio.to_thread(_send_one, db, s, payload) for s in subs))
+    sent = sum(1 for r in results if r["ok"])
+    log.info("push sent to %d of %d devices", sent, len(subs))
+    db.set("push_last", {"at": int(time.time()), "title": title[:80], "sent": sent, "devices": len(subs),
+                         "errors": [r for r in results if not r["ok"]][:3]})
+    return sent

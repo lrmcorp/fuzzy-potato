@@ -443,7 +443,7 @@ def test_redesign_endpoints_verdict_history_feed_and_push(db, monkeypatch):
     assert len(key["key"]) > 80 and key["devices"] == 0
     assert c.post("/api/push/subscribe", json={"endpoint": "http://not-https"}).status_code == 400
     sent = []
-    monkeypatch.setattr(push, "_send_one", lambda db_, sub, payload: sent.append(payload) or True)
+    monkeypatch.setattr(push, "_send_one", lambda db_, sub, payload: sent.append(payload) or {"ok": True, "host": "x"})
     ok = c.post("/api/push/subscribe", json={"endpoint": "https://push.example/abc", "keys": {"p256dh": "x", "auth": "y"}})
     assert ok.json()["devices"] == 1 and sent  # a welcome notification goes out at once
     assert c.post("/api/push/unsubscribe", json={"endpoint": "https://push.example/abc"}).json()["devices"] == 0
@@ -904,3 +904,42 @@ def test_crypto_sources_parse_real_payloads_and_fall_back(db, monkeypatch):
     assert [x["ok"] for x in rep["dominance"]] == [False, True, True]
     c = regime.crypto_condition(db)
     assert c["sources"]["funding"] == "OKX" and abs(c["funding"] - 0.0001) < 1e-12 and c["sources"]["dominance"] in ("CoinPaprika", "CoinLore")
+
+
+def test_push_signs_with_the_stored_key_and_reports_why_it_failed(db, monkeypatch):
+    import asyncio
+    import base64
+    import json
+    import os
+
+    import requests
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from arah import push
+
+    monkeypatch.setenv("ARAH_PUBLIC_URL", "https://arah.example")
+    p = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+    push.subscribe(db, {"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": b64(p), "auth": b64(os.urandom(16))}})
+    seen = {}
+
+    def fake_post(url, data=None, headers=None, timeout=None, **kw):
+        seen.update(url=url, headers=headers)
+        r = requests.Response()
+        r.status_code = 403
+        r._content = json.dumps({"reason": "BadJwtToken"}).encode()
+        return r
+
+    monkeypatch.setattr("pywebpush.requests.post", fake_post)
+    # Before the fix the stored PEM key made pywebpush raise ValueError before anything was sent.
+    assert asyncio.run(push.notify(db, "t", "b")) == 0
+    assert seen["url"] == "https://web.push.apple.com/abc" and seen["headers"]["Authorization"].startswith("vapid t=")
+    jwt = seen["headers"]["Authorization"].split("t=")[1].split(",")[0]
+    claims = json.loads(base64.urlsafe_b64decode(jwt.split(".")[1] + "=="))
+    assert claims["sub"] == "https://arah.example" and claims["aud"] == "https://web.push.apple.com"
+    last = db.get("push_last")
+    assert last["devices"] == 1 and last["errors"][0]["status"] == 403 and "BadJwtToken" in last["errors"][0]["error"]
+    # Any other failure is reported, never raised.
+    monkeypatch.setattr("pywebpush.requests.post", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("down")))
+    assert asyncio.run(push.notify(db, "t", "b")) == 0 and "ConnectionError" in db.get("push_last")["errors"][0]["error"]
