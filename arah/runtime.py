@@ -18,7 +18,7 @@ from .brief import build_brief
 from .config import BRIEF_SCHEDULE, DEFAULT_HORIZONS, WEEKLY_OUTLOOK, Settings
 from .data.bca import refresh_bca
 from .data.calendar import refresh_calendar
-from . import notif, panel, push, regime
+from . import edge, notif, panel, push, regime
 from .data import agenda_id
 from .data.calendar import upcoming
 from . import verdict_rules as rules
@@ -144,6 +144,10 @@ class Runtime:
     async def daily(self) -> None:
         await self.refresh_data(stocks=True)
         await self.screen()
+        try:
+            edge.report(self.db, max_age=0)  # new daily bars: test the setups again
+        except Exception:
+            log.exception("edge research failed")
         for a in STOCKS:
             try:
                 record_forecasts(self.db, a)

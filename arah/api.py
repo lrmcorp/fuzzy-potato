@@ -31,7 +31,7 @@ from .llm import budget_state, claude_calls_today
 from .runtime import Runtime
 from .service import all_horizons, build_view, forecast_asset, horizon_name, record_summary, track_record, validation
 from .signals import snapshot
-from . import fx_focus, notif, panel, push, regime
+from . import edge, fx_focus, notif, panel, push, regime
 from .data import agenda_id
 from . import verdict_rules as rules
 from .signals import id_numbers
@@ -344,6 +344,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None, backgroun
         share the market's condition allows goes into stocks, and no stock risks more than `risk`% of the capital."""
         r = recs()
         return simulate_capital(db, r, capital, market, r.get("profile"), follow_market=follow, risk_pct=risk)
+
+    @app.get("/api/riset", dependencies=[Depends(auth)])
+    def riset():
+        """Riset edge: simple setups tested on the covered stocks' history, against an ordinary day."""
+        return edge.report(db)
 
     @app.get("/api/kondisi", dependencies=[Depends(auth)])
     def kondisi():
