@@ -835,3 +835,33 @@ def test_market_condition_rules_follow_the_ibd_counts():
     s = regime.crypto_score(btc, eth, 0.0001, [])
     assert s["score"] >= 60 and "dominance" not in s["weights"] and sum(s["weights"].values()) in (99, 100, 101)
     assert regime._funding_score(0.001) == 20.0 and regime.crypto_score(btc[:10], eth[:10], None, [])["score"] is None
+
+
+def test_edge_research_uses_no_future_data_and_counts_overlap(db):
+    import numpy as np
+
+    from arah import edge
+
+    rng = np.random.default_rng(1)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, 400)))
+    v = rng.uniform(1, 2, 400)
+    s1 = edge.signals(c, v)
+    # Changing tomorrow's price must not change today's signals: no look-ahead.
+    c2, v2 = c.copy(), v.copy()
+    c2[300:] *= 1.5
+    v2[300:] *= 3
+    s2 = edge.signals(c2, v2)
+    for k in s1:
+        assert (s1[k][:300] == s2[k][:300]).all(), k
+    f = edge.forward(np.array([100, 110, 121, 133.1]), 2)
+    assert abs(f[0] - 21) < 1e-9 and abs(f[1] - 21) < 1e-9 and np.isnan(f[2]) and np.isnan(f[3])
+    # Overlapping 21-day windows: 2100 events count as 100 independent ones.
+    conf = edge.confidence(1.0, {"n": 2100, "sd": 5.0}, 21)
+    assert conf["n_eff"] == 100 and conf["t"] == 2.0 and conf["label"] == "meyakinkan"
+    assert edge.confidence(0.5, {"n": 2100, "sd": 5.0}, 21)["label"] == "belum meyakinkan"
+
+    c_ = TestClient(create_app(Settings(password="", secret="k" * 32, openrouter_key="", claude_bin="/nonexistent"), db, background=False))
+    r = c_.get("/api/riset").json()
+    assert {s["key"] for s in r["ID"]["setups"]} == set(edge.SETUPS) and r["US"]["index"] == "S&P 500"
+    one = r["ID"]["setups"][0]["h"]["21"]
+    assert set(one["setup"]) == {"all", "up", "down"} and one["base"]["all"]["n"] > 0

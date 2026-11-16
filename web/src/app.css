@@ -685,3 +685,18 @@ th .term-pop, .num .term-pop { left: auto; right: 0; }
 .cscore-ends { display: flex; justify-content: space-between; margin-top: 8px; }
 .sim-switch { border-top: 0; padding-top: 0; }
 .sim-risk { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+
+/* Riset edge */
+.riset-bar { display: flex; flex-wrap: wrap; gap: var(--s3); justify-content: space-between; }
+.edge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--s4); }
+@media (max-width: 760px) { .edge-grid { grid-template-columns: minmax(0, 1fr); } }
+.edge-card { display: flex; flex-direction: column; gap: var(--s2); }
+.vs { display: flex; flex-direction: column; gap: 4px; }
+.vs-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 64px; gap: var(--s2); align-items: center; }
+.vs-row b { text-align: right; font-variant-numeric: tabular-nums; font-size: var(--fs-caption); }
+.vs-bar { position: relative; height: 10px; }
+.vs-bar::before { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 16px; background: var(--divider); }
+.vs-bar span { position: absolute; top: 0; height: 10px; border-radius: 4px; }
+.vs-s { background: var(--ink); } .vs-b { background: #B8C2D0; }
+.edge-reg { display: flex; flex-direction: column; gap: 2px; }
+.edge-card .tick { margin-right: 4px; }

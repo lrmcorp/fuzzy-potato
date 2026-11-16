@@ -174,6 +174,13 @@ export interface MarketCond {market: string; index: string; risk: {key: string; 
 export interface CryptoCond {score: number | null; zone?: string; parts: Record<string, number | null>; weights: Record<string, number>;
   drawdown?: number | null; funding?: number | null; dominance?: number | null}
 export interface Kondisi {ID: MarketCond | null; US: MarketCond | null; crypto: CryptoCond}
+export interface EdgeStat {n: number; avg: number; median: number; hit: number; sd: number}
+type ByRegime<T> = {all: T; up: T; down: T}
+export interface EdgeSetup {key: string; name: string; rule: string; today: string[];
+  h: Record<string, {setup: ByRegime<EdgeStat | null>; base: ByRegime<EdgeStat | null>; edge: ByRegime<number | null>;
+    conf: ByRegime<{t: number; n_eff: number; label: string} | null>; enough: boolean}>}
+export interface EdgeMarket {market: string; index: string; setups: EdgeSetup[]; horizons: number[]}
+export interface Riset {at: number; ID: EdgeMarket; US: EdgeMarket}
 export type RiskProfile = 'hati-hati' | 'sedang' | 'berani';
 export interface Factor {label: string; side: number | null; value: number | null; kind: 'pct' | 'idr'; href?: string;
   level?: number; decimals?: number; unit?: string; buy?: number | null; sell?: number | null}
@@ -239,6 +246,7 @@ export const api = {
   simulate: (capital: number, market: string, follow = true, risk = 1) =>
     call<SimResult>(`/api/simulate?capital=${Math.round(capital)}&market=${market}&follow=${follow}&risk=${risk}`),
   kondisi: () => call<Kondisi>('/api/kondisi'),
+  riset: () => call<Riset>('/api/riset'),
   setProfile: (profile: RiskProfile) => call<{profile: RiskProfile}>('/api/profile', {method: 'POST', body: JSON.stringify({profile})}),
   stockbitSession: (value: string) => call('/api/stockbit/session', {method: 'POST', body: JSON.stringify({value})}),
   askTelegram: (question: string, answer: string) => call<{sent: boolean}>('/api/ask/telegram', {method: 'POST', body: JSON.stringify({question, answer})}),
