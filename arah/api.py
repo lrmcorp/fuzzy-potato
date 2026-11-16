@@ -31,7 +31,7 @@ from .llm import budget_state, claude_calls_today
 from .runtime import Runtime
 from .service import all_horizons, build_view, forecast_asset, horizon_name, record_summary, track_record, validation
 from .signals import snapshot
-from . import fx_focus, notif, panel, push
+from . import fx_focus, notif, panel, push, regime
 from .data import agenda_id
 from . import verdict_rules as rules
 from .signals import id_numbers
@@ -338,10 +338,19 @@ def create_app(settings: Settings | None = None, db: DB | None = None, backgroun
         return r
 
     @app.get("/api/simulate", dependencies=[Depends(auth)])
-    def simulate(capital: float = Query(..., gt=0, le=1e13), market: str = Query("ID", pattern="^(ID|US)$")):
-        """Simulasi modal: today's picks for this capital and the model's ranges in rupiah."""
+    def simulate(capital: float = Query(..., gt=0, le=1e13), market: str = Query("ID", pattern="^(ID|US)$"),
+                 follow: bool = True, risk: float = Query(1.0, ge=0, le=10)):
+        """Simulasi modal: today's picks for this capital and the model's ranges in rupiah. By default only the
+        share the market's condition allows goes into stocks, and no stock risks more than `risk`% of the capital."""
         r = recs()
-        return simulate_capital(db, r, capital, market, r.get("profile"))
+        return simulate_capital(db, r, capital, market, r.get("profile"), follow_market=follow, risk_pct=risk)
+
+    @app.get("/api/kondisi", dependencies=[Depends(auth)])
+    def kondisi():
+        """Kondisi pasar for IHSG and the S&P 500 (distribution days, follow-through, breadth, room for stocks)
+        and the crypto regime."""
+        return {"ID": regime.market_condition(db, "ID"), "US": regime.market_condition(db, "US"),
+                "crypto": regime.crypto_condition(db)}
 
     @app.get("/api/kurs", dependencies=[Depends(auth)])
     def kurs():

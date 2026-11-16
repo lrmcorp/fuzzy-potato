@@ -659,3 +659,29 @@ th .term-pop, .num .term-pop { left: auto; right: 0; }
 /* Tiles: the number on top, its change in percent underneath */
 .tile-sub { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .tile-sub { font-size: 13px; } .tile-val { font-size: 18px; } }
+
+/* Kondisi pasar */
+.cond-row { display: flex; align-items: center; gap: var(--s2); min-height: 44px; color: var(--ink); border-top: 1px solid var(--divider); padding-top: var(--s2); }
+.cond-row:hover { text-decoration: none; }
+.cond-txt { flex: 1; min-width: 0; font-size: var(--fs-caption); font-weight: 600; }
+.kond-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--s4); }
+@media (max-width: 760px) { .kond-grid { grid-template-columns: minmax(0, 1fr); } }
+.kond { display: flex; flex-direction: column; gap: var(--s2); }
+.kond .hero-sub { margin-top: var(--s3); }
+.kond-posture { margin: 0; }
+.room { display: flex; height: 28px; border-radius: 8px; overflow: hidden; font-size: 12px; font-weight: 700; }
+.room-stock { background: var(--ink); color: #fff; display: flex; align-items: center; padding-left: 8px; white-space: nowrap; }
+.room-cash { flex: 1; background: var(--track); color: var(--ink); display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; white-space: nowrap; }
+.dd-strip { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 3px; }
+.dd-strip span { height: 14px; border-radius: 3px; background: var(--track); }
+.dd-strip span.on { background: var(--down-mark); }
+.kb-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 44px; gap: var(--s2); align-items: center; min-height: 28px; font-size: var(--fs-caption); }
+.kb-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.kb-bar { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
+.kb-bar span { display: block; height: 100%; border-radius: 4px; }
+.cscore { margin: var(--s2) 0; }
+.cscore-track { display: block; position: relative; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #F6CDB8, #DCE1E8 50%, #BFE3CC); }
+.cscore-track span { position: absolute; top: -5px; width: 20px; height: 20px; border-radius: 10px; background: var(--ink); border: 2px solid var(--surface); transform: translateX(-50%); box-sizing: border-box; }
+.cscore-ends { display: flex; justify-content: space-between; margin-top: 8px; }
+.sim-switch { border-top: 0; padding-top: 0; }
+.sim-risk { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }

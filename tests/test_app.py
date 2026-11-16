@@ -667,7 +667,7 @@ def test_capital_simulation_splits_lots_and_shows_rupiah_ranges(db):
     db.save_report("recs", {"at": 1, "ID": [{"key": "BBCA", "name": "Bank Central Asia", "country": "ID", "price": price,
                                             "plan": {"stop": price * 0.9, "targets": [price * 1.1, price * 1.2], "rr": 1.0}}],
                             "US": [], "screened": {"ID": 1, "US": 0}})
-    s = c.get(f"/api/simulate?capital={price * 100 * 3 + 5}&market=ID").json()
+    s = c.get(f"/api/simulate?capital={price * 100 * 3 + 5}&market=ID&follow=false&risk=0").json()
     it = s["items"][0]
     assert it["key"] == "BBCA" and it["units"] == 3 and abs(s["cash"] - 5) < 1e-6
     assert abs(it["loss_at_stop"] - 3 * 100 * price * 0.1) < 1e-3
@@ -791,3 +791,47 @@ def test_opening_bell_message_is_short_and_skips_holidays(db):
     from datetime import datetime
     assert notif.allowed(db, "buka", datetime(2026, 11, 16, 21, 35, tzinfo=notif.WIB).timestamp())
     assert "buka" in notif.prefs(db)
+
+
+def test_market_condition_rules_follow_the_ibd_counts():
+    import numpy as np
+
+    from arah import regime
+
+    # Distribution day: at least 0.2% lower on higher volume; a 5% rise above it later cancels it.
+    c = np.array([100, 99.7, 99.0, 99.5, 98.0], dtype=float)
+    v = np.array([10, 12, 11, 13, 14], dtype=float)
+    days = regime.distribution_days(c, v)
+    assert [d["i"] for d in days] == [1, 4]  # day 2 fell on lower volume, day 3 rose
+    c2 = np.append(c, [104, 104.0])
+    v2 = np.append(v, [10, 9])
+    # 104 is 5% above day 4's close (98) but not above day 1's (99.7 x 1.05 = 104.7): only day 4 is cancelled.
+    assert [d["i"] for d in regime.distribution_days(c2, v2, c2)] == [1]
+    mk = lambda ages: [{"age": a} for a in ages]
+    assert regime.dd_risk(mk([20, 10]), False) == "normal" and regime.dd_risk(mk([20, 18, 12]), False) == "waspada"
+    assert regime.dd_risk(mk([4, 2]), False) == "tinggi" and regime.dd_risk(mk([20, 15, 12, 9, 3]), True) == "parah"
+
+    # Follow-through: a 10% fall, a low, then a 1.5% up day on higher volume on day 5.
+    down = list(np.linspace(100, 88, 30))
+    up = [88.3, 88.6, 88.4, 88.7, 90.1, 90.3]
+    c = np.array(down + up)
+    l = c * 0.995
+    v = np.array([10.0] * len(down) + [10, 10, 10, 10, 15, 12])
+    f = regime.follow_through(c, c, l, v)
+    assert f["state"] == "terkonfirmasi" and f["ftd_ago"] == 1
+    assert regime.follow_through(c[:-2], c[:-2], l[:-2], v[:-2])["state"] == "jendela"
+    flat = np.linspace(100, 101, 60)
+    assert regime.follow_through(flat, flat, flat, np.ones(60))["state"] == "tren"
+
+    # Room for stocks: the IBD policy, cut further by a correction without follow-through or weak breadth.
+    assert regime.exposure("normal", "tren", 70)["cap"] == 100
+    assert regime.exposure("normal", "jendela", 70)["cap"] == 50
+    assert regime.exposure("tinggi", "tren", 20)["cap"] == 25
+    assert regime.exposure("normal", "terkonfirmasi", 50, ftd_ago=2)["cap"] == 75
+
+    # Crypto: missing parts are left out and the rest re-weighted to 100.
+    btc = np.linspace(20000, 60000, 400)
+    eth = np.linspace(1000, 4000, 400)
+    s = regime.crypto_score(btc, eth, 0.0001, [])
+    assert s["score"] >= 60 and "dominance" not in s["weights"] and sum(s["weights"].values()) in (99, 100, 101)
+    assert regime._funding_score(0.001) == 20.0 and regime.crypto_score(btc[:10], eth[:10], None, [])["score"] is None

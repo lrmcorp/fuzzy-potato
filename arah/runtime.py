@@ -18,7 +18,7 @@ from .brief import build_brief
 from .config import BRIEF_SCHEDULE, DEFAULT_HORIZONS, WEEKLY_OUTLOOK, Settings
 from .data.bca import refresh_bca
 from .data.calendar import refresh_calendar
-from . import notif, panel, push
+from . import notif, panel, push, regime
 from .data import agenda_id
 from .data.calendar import upcoming
 from . import verdict_rules as rules
@@ -120,7 +120,7 @@ class Runtime:
         score_forecasts(self.db)
         score_picks(self.db)
         await self.check_alerts()
-        for job in (self.pick_levels_push, self.moves_push):
+        for job in (self.pick_levels_push, self.moves_push, self.regime_push):
             try:
                 await job()
             except Exception:
@@ -346,6 +346,33 @@ class Runtime:
         if ix.get("delay_min") and ix.get("source") != "stockbit" and market == "ID":
             body += " Harga tertunda 15 mnt."
         await push.notify(self.db, title, body, "/#/", f"open-{market}", kind="buka")
+
+    async def regime_push(self) -> None:
+        """When the market's condition changes level (Normal, Waspada, Tinggi, Parah) or a follow-through day
+        confirms a recovery: one message, with the new room for stocks."""
+        try:
+            await regime.refresh_crypto_inputs(self.db)
+        except Exception:
+            log.exception("crypto inputs failed")
+        for m in ("ID", "US"):
+            cond = regime.market_condition(self.db, m)
+            if not cond:
+                continue
+            now = f"{cond['risk']['key']}|{cond['ftd'].get('state')}"
+            last = self.db.get(f"regime_last:{m}")
+            self.db.set(f"regime_last:{m}", now)
+            if last is None or last == now:
+                continue
+            old_risk, old_ftd = last.split("|")
+            name, ex = cond["index"], cond["exposure"]
+            if cond["ftd"].get("state") == "terkonfirmasi" and old_ftd != "terkonfirmasi":
+                title = f"{name}: pemulihan terkonfirmasi"
+            elif cond["risk"]["key"] != old_risk:
+                title = f"Kondisi {name}: {cond['risk']['label']}"
+            else:
+                continue
+            await push.notify(self.db, title, f"{ex['posture']}. Porsi saham maksimal {ex['cap']}% dari modal.",
+                              "/#/pasar/kondisi", f"regime-{m}", kind="pasar")
 
     async def agenda_push(self) -> None:
         """19.00 WIB: tomorrow's important dates, in one message."""

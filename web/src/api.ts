@@ -152,7 +152,8 @@ export interface SimOut {q05: number; q50: number; q95: number; p_up?: number}
 export interface SimItem {key: string; name: string; sector: string | null; tag: TagInfo | null; price: number; currency: 'IDR' | 'USD';
   units: number; unit: string; cost: number; stop: number; loss_at_stop: number; target1: number; outcomes: Record<string, SimOut>}
 export interface SimResult {capital: number; market: 'ID' | 'US'; fx: number | null; profile: string | null; items: SimItem[]; cash: number;
-  invested?: number; horizons: string[]; total?: Record<string, SimOut> | null; loss_at_stops?: number; need?: {key: string; rp: number} | null}
+  invested?: number; horizons: string[];
+  sizing?: {follow_market: boolean; risk_pct: number; room: number; cap: number | null; posture: string | null; risk: string | null}; total?: Record<string, SimOut> | null; loss_at_stops?: number; need?: {key: string; rp: number} | null}
 export interface PushPrefs {prefs: Record<string, boolean>; kinds: {key: string; title: string; text: string}[]; devices: number;
   last: {at: number; title: string; sent: number} | null}
 export interface KursRate {key: string; name: string; price: number; src: SrcInfo | null; decimals: number;
@@ -165,6 +166,14 @@ export interface KursInfo {usd: KursRate | null; cny: KursRate | null;
   drivers: {key: string; label: string; value: number; unit: string; push: number; why: string}[];
   peers: {key: string; name: string; chg1m: number}[];
   news: {title: string; url: string; sources: string[]; impact?: string; published_at: number}[]}
+export interface MarketCond {market: string; index: string; risk: {key: string; label: string};
+  dd: {d5: number; d15: number; d25: number; ages: number[]};
+  ftd: {state: string | null; text: string | null; day?: number; ftd_ago?: number; warning?: boolean};
+  breadth: {n: number; above50: number | null; above200: number | null; up_today: number | null};
+  exposure: {cap: number; posture: string; why: string[]}; source: string}
+export interface CryptoCond {score: number | null; zone?: string; parts: Record<string, number | null>; weights: Record<string, number>;
+  drawdown?: number | null; funding?: number | null; dominance?: number | null}
+export interface Kondisi {ID: MarketCond | null; US: MarketCond | null; crypto: CryptoCond}
 export type RiskProfile = 'hati-hati' | 'sedang' | 'berani';
 export interface Factor {label: string; side: number | null; value: number | null; kind: 'pct' | 'idr'; href?: string;
   level?: number; decimals?: number; unit?: string; buy?: number | null; sell?: number | null}
@@ -227,7 +236,9 @@ export const api = {
   kurs: () => call<KursInfo>('/api/kurs'),
   pushPrefs: () => call<PushPrefs>('/api/push/prefs'),
   setPushPrefs: (p: Record<string, boolean>) => call<{prefs: Record<string, boolean>}>('/api/push/prefs', {method: 'POST', body: JSON.stringify(p)}),
-  simulate: (capital: number, market: string) => call<SimResult>(`/api/simulate?capital=${Math.round(capital)}&market=${market}`),
+  simulate: (capital: number, market: string, follow = true, risk = 1) =>
+    call<SimResult>(`/api/simulate?capital=${Math.round(capital)}&market=${market}&follow=${follow}&risk=${risk}`),
+  kondisi: () => call<Kondisi>('/api/kondisi'),
   setProfile: (profile: RiskProfile) => call<{profile: RiskProfile}>('/api/profile', {method: 'POST', body: JSON.stringify({profile})}),
   stockbitSession: (value: string) => call('/api/stockbit/session', {method: 'POST', body: JSON.stringify({value})}),
   askTelegram: (question: string, answer: string) => call<{sent: boolean}>('/api/ask/telegram', {method: 'POST', body: JSON.stringify({question, answer})}),
