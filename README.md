@@ -89,6 +89,7 @@ Settings live in `.env`:
 | `ARAH_LLM_FALLBACK` | `on` (default) or `off`. Off means only the main provider is used. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | For `claude`: the token printed by `claude setup-token`. |
 | `ARAH_CLAUDE_MODEL_QUICK`, `ARAH_CLAUDE_MODEL_DEEP`, `ARAH_CLAUDE_CALLS_DAY` | Claude models (default `haiku` and `sonnet`) and a daily call cap (default 150). |
+| `ARAH_SOROTAN_MINUTES` | How often Sorotan AI reads new Indonesian and international headlines and pushes what matters (default 20, at least 10). At most 40 model calls and 8 messages a day; urgent ones come during quiet hours too. |
 | `OPENROUTER_API_KEY` | Key for OpenRouter. Without any provider ARAH runs on the model and facts only. |
 | `ARAH_MODEL_QUICK`, `ARAH_MODEL_DEEP` | OpenRouter model ids. Defaults are DeepSeek models. |
 | `ARAH_BUDGET_USD_MONTH`, `ARAH_BUDGET_USD_DAY` | Spending caps. Past the cap the team is skipped. |

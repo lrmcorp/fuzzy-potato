@@ -72,6 +72,8 @@ class Settings:
     claude_quick: str = field(default_factory=lambda: os.environ.get("ARAH_CLAUDE_MODEL_QUICK", "haiku"))
     claude_deep: str = field(default_factory=lambda: os.environ.get("ARAH_CLAUDE_MODEL_DEEP", "sonnet"))
     claude_calls_day: int = field(default_factory=lambda: _int("ARAH_CLAUDE_CALLS_DAY", 150))
+    # How often the AI news watch (Sorotan AI) reads new headlines.
+    sorotan_minutes: int = field(default_factory=lambda: max(10, _int("ARAH_SOROTAN_MINUTES", 20)))
     budget_usd_month: float = field(default_factory=lambda: _float("ARAH_BUDGET_USD_MONTH", 30.0))
     budget_usd_day: float = field(default_factory=lambda: _float("ARAH_BUDGET_USD_DAY", 2.0))
 

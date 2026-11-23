@@ -6,9 +6,11 @@ Kinds, each switchable in Atur:
   pantauan  the decision for a watched stock changes
   pasar     morning outlook before the open, close summary, big moves in IHSG or the rupiah, changed AI answers
   agenda    the evening before an important date (BI Rate, inflation, MSCI, Fed)
+  sorotan   the AI news watch (arah/sorotan.py): local or international news the owner should know now
   sistem    Stockbit disconnected, so prices are delayed
 
-Quiet hours 21.00 to 06.00 WIB hold back pasar, agenda and sistem; harga, pilihan and pantauan still come.
+Quiet hours 21.00 to 06.00 WIB hold back pasar, agenda, sorotan and sistem; harga, pilihan and pantauan still come,
+and so does an urgent Sorotan AI message (the US session and world events fall in the Indonesian night).
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ KINDS = {
     "pantauan": ("Saham pantauan", "Keputusan ARAH untuk saham yang Anda pantau berubah."),
     "buka": ("Pembukaan bursa", "5 menit setelah BEI dan Wall Street buka: indeks naik atau turun berapa, dan 1 USD berapa rupiah."),
     "pasar": ("Ringkasan pasar", "Pagi sebelum bursa buka, ringkasan penutupan, dan gerakan besar IHSG atau rupiah."),
+    "sorotan": ("Sorotan AI", "Analis AI terus membaca berita Indonesia dan dunia, lalu memberi tahu hal yang perlu Anda ketahui sekarang. Yang penting tetap datang di jam tenang."),
     "agenda": ("Agenda besok", "Malam sebelum BI Rate, inflasi, rebalancing MSCI, atau keputusan The Fed."),
     "sistem": ("Koneksi data", "Saat Stockbit terputus dan harga jadi tertunda."),
 }
@@ -47,11 +50,12 @@ def set_prefs(db: DB, new: dict) -> dict:
     return cur
 
 
-def allowed(db: DB, kind: str, now: float | None = None) -> bool:
+def allowed(db: DB, kind: str, now: float | None = None, urgent: bool = False) -> bool:
+    """The owner's switch for the kind always counts; an urgent message passes the quiet hours."""
     p = prefs(db)
     if kind in KINDS and not p[kind]:
         return False
-    if p["quiet"] and kind not in QUIET_EXEMPT:
+    if p["quiet"] and kind not in QUIET_EXEMPT and not urgent:
         h = datetime.fromtimestamp(now if now is not None else time.time(), WIB).hour
         if h >= QUIET[0] or h < QUIET[1]:
             return False

@@ -98,12 +98,14 @@ def _send_one(db: DB, sub: dict, payload: str) -> dict:
         return {"ok": False, "host": host, "status": None, "error": f"{type(e).__name__}: {str(e)[:140]}"}
 
 
-async def notify(db: DB, title: str, body: str, url: str = "/", tag: str | None = None, kind: str | None = None) -> int:
+async def notify(db: DB, title: str, body: str, url: str = "/", tag: str | None = None, kind: str | None = None,
+                 urgent: bool = False) -> int:
     """Send to every subscribed device. Returns how many accepted it. With a `kind`, the owner's switches in Atur
-    and the quiet hours decide whether it goes out at all; without one (tests, welcome) it always goes."""
+    and the quiet hours decide whether it goes out at all; without one (tests, welcome) it always goes. `urgent` lets
+    it through the quiet hours, never past a switched-off kind."""
     from .notif import allowed
 
-    if kind and not allowed(db, kind):
+    if kind and not allowed(db, kind, urgent=urgent):
         log.info("push %s held back by settings or quiet hours", kind)
         return 0
     subs = subscriptions(db)
