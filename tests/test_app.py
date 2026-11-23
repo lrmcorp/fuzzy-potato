@@ -943,3 +943,68 @@ def test_push_signs_with_the_stored_key_and_reports_why_it_failed(db, monkeypatc
     # Any other failure is reported, never raised.
     monkeypatch.setattr("pywebpush.requests.post", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("down")))
     assert asyncio.run(push.notify(db, "t", "b")) == 0 and "ConnectionError" in db.get("push_last")["errors"][0]["error"]
+
+
+def test_sorotan_ai_pushes_what_matters_once_and_urgent_passes_quiet_hours(db, monkeypatch):
+    import asyncio
+    from datetime import datetime
+
+    from arah import notif, sorotan
+
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute("INSERT INTO news VALUES ('n2','global','GLOBAL','Fed cuts rates by 50 basis points in surprise move','Reuters','https://r.test/fed',?,?)", (now, now))
+        c.execute("INSERT INTO news VALUES ('n3','id_market','ID','Rupiah melemah tajam ke rekor terendah','Kontan','https://k.test/rp',?,?)", (now, now))
+    stories = sorotan.fresh_stories(db)
+    assert {s["country"] for s in stories} >= {"ID", "GLOBAL"}
+
+    calls = []
+
+    async def fake(db_, settings, role, system, user, **kw):
+        calls.append(user)
+        import re
+        m = re.search(r"^(N\d+) \|.*Fed cuts", user, re.M)
+        if not m:
+            return {"alerts": []}
+        ref = m.group(1)
+        return {"alerts": [
+            {"refs": [ref], "level": 3, "title": {"id": "The Fed pangkas bunga 0,5%", "en": "Fed cuts by 0.5%"},
+             "body": {"id": "Kejutan dari AS. Rupiah dan IHSG bisa menguat.", "en": "A US surprise. Rupiah and IHSG may rise."}},
+            {"refs": ["N99"], "level": 3, "title": {"id": "x", "en": "x"}, "body": {"id": "x", "en": "x"}},  # no such story
+            {"refs": [ref], "level": 1, "title": {"id": "y", "en": "y"}, "body": {"id": "y", "en": "y"}},   # not worth it
+        ]}
+
+    monkeypatch.setattr(sorotan, "chat_json", fake)
+    settings = Settings(password="", secret="k" * 32, openrouter_key="x", claude_bin="/nonexistent")
+    got = []
+
+    async def send(alert, title, body):
+        got.append((alert, title, body))
+
+    sent = asyncio.run(sorotan.scan(db, settings, send))
+    assert len(sent) == 1 and len(got) == 1
+    alert, title, body = got[0]
+    assert title == "Penting · Global: The Fed pangkas bunga 0,5%" and alert["sources"][0]["url"] == "https://r.test/fed"
+    assert db.get("sorotan_log")[-1]["level"] == 3
+
+    # The same stories are not read twice: no new headlines, no model call.
+    assert asyncio.run(sorotan.scan(db, settings, send)) == [] and len(calls) == 1
+    # Another outlet on the same story is the same story: still no call.
+    with db.tx() as c:
+        c.execute("INSERT INTO news VALUES ('n4','us_market','US','Fed cuts rates by 50 basis points in surprise move','Reuters','https://r.test/fed2',?,?)", (now - 60, now))
+    assert asyncio.run(sorotan.scan(db, settings, send)) == [] and len(calls) == 1
+    # A new story leads to a call, and the model is told what was already sent so it is not sent twice.
+    with db.tx() as c:
+        c.execute("INSERT INTO news VALUES ('n5','global','GLOBAL','OPEC agrees deep oil output cut','Reuters','https://r.test/opec',?,?)", (now, now))
+    asyncio.run(sorotan.scan(db, settings, send))
+    assert len(calls) == 2 and "- Fed cuts by 0,5%" in calls[1] and len(got) == 1
+
+    # Urgent passes the quiet hours, a level-2 note waits; switching Sorotan AI off stops both.
+    night = datetime(2026, 11, 13, 23, tzinfo=notif.WIB).timestamp()
+    assert notif.allowed(db, "sorotan", night, urgent=True) and not notif.allowed(db, "sorotan", night)
+    notif.set_prefs(db, {"sorotan": False})
+    assert not notif.allowed(db, "sorotan", night, urgent=True)
+
+    # Without an AI provider the watch does nothing.
+    none = Settings(password="", secret="k" * 32, openrouter_key="", claude_bin="/nonexistent")
+    assert asyncio.run(sorotan.scan(db, none, send)) == []

@@ -19,6 +19,8 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const url = new URL(event.notification.data && event.notification.data.url || '/', self.location.origin).href;
+  // A news article opens in its own window; the app stays where it was.
+  if (!url.startsWith(self.location.origin)) { event.waitUntil(self.clients.openWindow(url)); return; }
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     for (const c of all) {

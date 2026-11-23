@@ -18,7 +18,7 @@ from .brief import build_brief
 from .config import BRIEF_SCHEDULE, DEFAULT_HORIZONS, WEEKLY_OUTLOOK, Settings
 from .data.bca import refresh_bca
 from .data.calendar import refresh_calendar
-from . import edge, notif, panel, push, regime
+from . import edge, notif, panel, push, regime, sorotan
 from .data import agenda_id
 from .data.calendar import upcoming
 from . import verdict_rules as rules
@@ -405,6 +405,32 @@ class Runtime:
         await push.notify(self.db, "Stockbit terputus", "Harga Indonesia sekarang tertunda 15 menit. Ketuk chip Tertunda untuk menyambungkan lagi.",
                           "/#/", "stockbit", kind="sistem")
 
+    async def sorotan_scan(self) -> None:
+        """The AI news watch: fresh headlines (at most every 15 minutes), then one look by the analyst."""
+        if not self.settings.llm_enabled:
+            return
+        if time.time() - (self.db.get("news_at") or 0) > 15 * 60:
+            try:
+                await refresh_news(self.db)
+            except Exception:
+                log.exception("news refresh for sorotan failed")
+
+        async def send(alert: dict, title: str, body: str) -> None:
+            src = alert["sources"][0] if alert["sources"] else None
+            # Tapping opens the article itself; the app is one tap away.
+            url = src["url"] if src and str(src.get("url", "")).startswith("https://") else "/#/"
+            await push.notify(self.db, title, body, url, f"sorotan-{alert['story']}", kind="sorotan",
+                              urgent=alert["level"] == 3)
+            line = f"<b>{html.escape(title)}</b>\n{html.escape(body)}"
+            if src:
+                line += f"\n<a href=\"{html.escape(src['url'], quote=True)}\">{html.escape(src['source'] or 'Sumber')}</a>"
+            if notif.allowed(self.db, "sorotan", urgent=alert["level"] == 3):
+                await self.bot.send(line)
+
+        sent = await sorotan.scan(self.db, self.settings, send)
+        if sent:
+            log.info("sorotan sent %d alert(s)", len(sent))
+
     async def idx_quotes(self) -> None:
         """Every two minutes while Stockbit is connected: realtime prices for the Indonesian assets the owner sees
         most (IHSG, LQ45, the watchlist, open picks), at most twelve and paced, so every page shows the same
@@ -515,6 +541,8 @@ class Runtime:
         self.scheduler.add_job(self.tick, IntervalTrigger(minutes=15), id="tick", max_instances=1, coalesce=True)
         self.scheduler.add_job(self.watch_alerts, IntervalTrigger(minutes=2), id="alerts", max_instances=1, coalesce=True)
         self.scheduler.add_job(self.idx_quotes, IntervalTrigger(minutes=2), id="idx_quotes", max_instances=1, coalesce=True)
+        self.scheduler.add_job(self.sorotan_scan, IntervalTrigger(minutes=self.settings.sorotan_minutes), id="sorotan",
+                               max_instances=1, coalesce=True)
         for slot, hhmm in BRIEF_SCHEDULE:
             h, m = hhmm.split(":")
             self.scheduler.add_job(self.run_brief, CronTrigger(hour=int(h), minute=int(m), timezone=tz), args=[slot],
