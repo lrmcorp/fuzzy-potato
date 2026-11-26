@@ -1068,3 +1068,28 @@ def test_claims_are_labelled_and_dual_entry_blends(db):
     desks = c.get("/api/feed?scope=ID").json()["desks"]
     assert desks and [x["kind"] for x in desks[0]["claims"]] == ["fakta", "inferensi", "spekulasi"]
     assert desks[0]["events"][0]["kind"] == "spekulasi"
+
+
+def test_mt5_bridge_takes_quotes_only_with_the_token(db, monkeypatch):
+    from arah import mt5
+
+    c = TestClient(create_app(Settings(password="", secret="k" * 32, openrouter_key="", claude_bin="/nonexistent"), db, background=False))
+    # The exact JSON the EA builds (see web/public/mt5/ArahMT5Bridge.mq5).
+    body = ('{"server":"Demo-MT5","quotes":[{"symbol":"XAUUSD","bid":2650.12,"ask":2650.42,"prev":2640.00,"time":1795710000},'
+            '{"symbol":"USDIDR","bid":18440,"ask":18460,"prev":18400,"time":1795710000},'
+            '{"symbol":"BAD SYMBOL","bid":1,"ask":2,"prev":1,"time":1},{"symbol":"EURUSD","bid":1.2,"ask":1.1,"prev":1,"time":1}]}')
+    hdr = {"x-arah-mt5-token": "t" * 30, "content-type": "application/json"}
+    monkeypatch.delenv("ARAH_MT5_TOKEN", raising=False)
+    assert c.post("/api/mt5/push", content=body, headers=hdr).status_code == 404  # off without a token
+    monkeypatch.setenv("ARAH_MT5_TOKEN", "t" * 30)
+    assert c.post("/api/mt5/push", content=body, headers={"x-arah-mt5-token": "wrong"}).status_code == 401
+    r = c.post("/api/mt5/push", content=body, headers=hdr)
+    assert r.status_code == 200 and r.json()["accepted"] == 2  # a bad symbol and an ask below the bid are skipped
+    assert c.post("/api/mt5/push", content=body, headers=hdr).status_code == 429  # too soon after the last push
+    v = c.get("/api/mt5").json()
+    gold = next(q for q in v["items"] if q["symbol"] == "XAUUSD")
+    assert v["configured"] and v["server"] == "Demo-MT5" and abs(gold["mid"] - 2650.27) < 1e-9 and abs(gold["spread"] - 0.30) < 1e-9
+    assert abs(gold["chg1d"] - (2650.27 / 2640 - 1) * 100) < 1e-9
+    db.set("mt5_push_at", 0)
+    assert c.post("/api/mt5/push", content='{"quotes": "x"}', headers=hdr).status_code == 400
+    assert mt5.authorised("t" * 30) and not mt5.authorised("") and not mt5.authorised(None)

@@ -232,6 +232,32 @@ function PicksRecordLine({onAuth}: {onAuth: () => void}) {
   );
 }
 
+/** Prices from the owner's own MT5 broker, when the ArahMT5Bridge EA is sending them. */
+function Mt5Card({onAuth}: {onAuth: () => void}) {
+  const m = useLoad(api.mt5, [], onAuth);
+  const d = m.data;
+  if (!d || !d.items.length) return null;
+  const dg = (x: number) => (x >= 1000 ? 2 : x >= 10 ? 3 : 5);
+  return (
+    <section className="card" aria-labelledby="mt5-h">
+      <div className="card-head">
+        <h2 id="mt5-h" className="h3" style={{margin: 0}}>Harga broker · MetaTrader 5</h2>
+        <span className="caption">{d.server}</span>
+      </div>
+      <dl className="vrows">
+        {d.items.map(q => (
+          <div key={q.symbol} className="vrow">
+            <dt>{q.symbol} <span className="caption">spread {q.spread.toLocaleString('id-ID', {maximumFractionDigits: dg(q.mid)})}</span></dt>
+            <dd className="num">{q.mid.toLocaleString('id-ID', {maximumFractionDigits: dg(q.mid)})}</dd>
+            <dd className="num"><ChangeText value={q.chg1d} /></dd>
+          </div>
+        ))}
+      </dl>
+      <SourceLine src={d.at ? {source: 'MT5 broker', at: d.at, delay_min: 0} : null} />
+    </section>
+  );
+}
+
 const MARKETS = [
   {key: 'ID' as const, title: 'Saham Indonesia', cur: 'IDR'},
   {key: 'US' as const, title: 'Saham Amerika', cur: 'USD'},
@@ -329,6 +355,7 @@ export function MarketPage({onAuth, seg, paused, pick}: {onAuth: () => void; seg
         : current === 'kondisi' ? <KondisiPage onAuth={onAuth} />
         : current === 'riset' ? <RisetPage onAuth={onAuth} />
         : current === 'kurs' ? <><KursFocus onAuth={onAuth} pick={pick} /><h2 className="picks-head">Semua kurs</h2><Quotes key={current} group={GROUP[current]} onAuth={onAuth} paused={paused} /></>
+        : current === 'komoditas' ? <><Mt5Card onAuth={onAuth} /><Quotes key={current} group={GROUP[current]} onAuth={onAuth} paused={paused} /></>
         : <Quotes key={current} group={GROUP[current]} onAuth={onAuth} paused={paused} />}
     </>
   );

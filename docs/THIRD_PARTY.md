@@ -29,4 +29,4 @@ Ide yang dipakai ARAH, ditulis ulang tanpa menyalin kode:
 | Indeks makro kripto TOTAL, TOTAL2, TOTAL3, OTHERS, BTC.D | `arah/data/crypto_extra.py`: dari `/global` CoinGecko, riwayat harian, TOTAL3 untuk partisipasi altcoin |
 | Label epistemik FAKTA / INFERENSI / SPEKULASI | teks analisis AI |
 | Rencana entri ganda (E1, E2, harga rata-rata) | rencana Pilihan ARAH berstatus Masuk bertahap |
-| Jembatan MT5 lewat Expert Advisor dan HTTP | `deploy/mt5/ArahMT5Bridge.mq5`, `/api/mt5/push` |
+| Jembatan MT5 lewat Expert Advisor dan HTTP | `web/public/mt5/ArahMT5Bridge.mq5` (ditulis baru), `arah/mt5.py`, `/api/mt5/push` |
