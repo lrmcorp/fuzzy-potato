@@ -271,6 +271,8 @@ export function SettingsPage({onAuth, onLang, authRequired}: PageProps & {onLang
         <li><a href="#/rekam">{t('nav_track')}</a></li>
       </ul>
 
+      <Mt5Setup onAuth={onAuth} />
+
       <h2 className="section-h">{t('system')}</h2>
       <Async state={status}>
         {s => (
@@ -290,6 +292,32 @@ export function SettingsPage({onAuth, onLang, authRequired}: PageProps & {onLang
         )}
       </Async>
       {authRequired && <div className="actions"><Button label={t('logout')} onClick={async () => { await api.logout(); onAuth(); }} /></div>}
+    </>
+  );
+}
+
+/** MetaTrader 5 bridge: status and the three setup steps; the EA file is served by ARAH itself. */
+function Mt5Setup({onAuth}: {onAuth: () => void}) {
+  const m = useLoad(api.mt5, [], onAuth);
+  const d = m.data;
+  return (
+    <>
+      <h2 className="section-h">Jembatan MetaTrader 5</h2>
+      <p className="note" style={{marginTop: 0}}>
+        {!d ? '…' : !d.configured ? 'Belum aktif: isi ARAH_MT5_TOKEN (minimal 24 karakter) di .env.vps server, lalu restart ARAH.'
+          : d.at ? `Aktif. Terakhir menerima ${d.items.length} harga dari ${d.server || 'broker'} pukul ${new Intl.DateTimeFormat('id-ID', {hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta'}).format(d.at * 1000)}.`
+          : 'Token sudah diisi. Menunggu data pertama dari MT5.'}
+      </p>
+      <ol className="steps">
+        <li>Unduh <a href="/mt5/ArahMT5Bridge.mq5" download>ArahMT5Bridge.mq5</a>, salin ke folder MQL5/Experts, lalu compile di MetaEditor.</li>
+        <li>Di MT5: Tools, Options, Expert Advisors, centang "Allow WebRequest for listed URL" dan tambahkan alamat ARAH.</li>
+        <li>Tarik EA ke chart mana saja, isi InpToken dengan token yang sama, pilih simbol broker, OK.</li>
+      </ol>
+      <p className="caption">EA ini hanya mengirim harga. Ia tidak pernah membuka, mengubah, atau menutup posisi. Harga tampil di Pasar, Komoditas.</p>
+      <p className="caption">
+        Beberapa fitur memakai ide dari trawangan (https://github.com/KaleksananBarqi/trawangan), Created by Kaleksanan Barqi Aji
+        Massani (Apache-2.0), dan tradermonty/claude-trading-skills (MIT). Rincian di docs/THIRD_PARTY.md.
+      </p>
     </>
   );
 }

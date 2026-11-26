@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import hashlib
 import hmac
 import logging
@@ -31,7 +32,7 @@ from .llm import budget_state, claude_calls_today
 from .runtime import Runtime
 from .service import all_horizons, build_view, forecast_asset, horizon_name, record_summary, track_record, validation
 from .signals import snapshot
-from . import edge, epistemic, fx_focus, notif, panel, push, regime
+from . import edge, epistemic, fx_focus, mt5, notif, panel, push, regime
 from .data import agenda_id
 from . import verdict_rules as rules
 from .signals import id_numbers
@@ -356,6 +357,30 @@ def create_app(settings: Settings | None = None, db: DB | None = None, backgroun
         and the crypto regime."""
         return {"ID": regime.market_condition(db, "ID"), "US": regime.market_condition(db, "US"),
                 "crypto": regime.crypto_condition(db)}
+
+    @app.post("/api/mt5/push")
+    async def mt5_push(request: Request):
+        """From the ArahMT5Bridge Expert Advisor: broker quotes, with the shared token instead of a login (an EA
+        cannot sign in). Off unless ARAH_MT5_TOKEN is set; read only, nothing here can trade."""
+        if not mt5.token():
+            raise HTTPException(404, "MT5 bridge is off")
+        if not mt5.authorised(request.headers.get("x-arah-mt5-token")):
+            raise HTTPException(401, "bad token")
+        if time.time() - (db.get("mt5_push_at") or 0) < 3:
+            raise HTTPException(429, "too often")
+        db.set("mt5_push_at", time.time())
+        raw = await request.body()
+        if len(raw) > 64_000:
+            raise HTTPException(413, "too large")
+        try:
+            n = mt5.accept(db, json.loads(raw or b"{}"))
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e))
+        return {"accepted": n}
+
+    @app.get("/api/mt5", dependencies=[Depends(auth)])
+    def mt5_view():
+        return mt5.view(db)
 
     @app.get("/api/kurs", dependencies=[Depends(auth)])
     def kurs():

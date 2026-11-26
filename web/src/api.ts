@@ -190,6 +190,8 @@ export interface EdgeSetup {key: string; name: string; rule: string; today: stri
     conf: ByRegime<{t: number; n_eff: number; label: string} | null>; enough: boolean}>}
 export interface EdgeMarket {market: string; index: string; setups: EdgeSetup[]; horizons: number[]}
 export interface Riset {at: number; ID: EdgeMarket; US: EdgeMarket}
+export interface Mt5Quote {symbol: string; bid: number; ask: number; mid: number; spread: number; prev: number | null; chg1d: number | null; time: number; at: number}
+export interface Mt5View {configured: boolean; at: number | null; server: string | null; items: Mt5Quote[]}
 export type RiskProfile = 'hati-hati' | 'sedang' | 'berani';
 export interface Factor {label: string; side: number | null; value: number | null; kind: 'pct' | 'idr'; href?: string;
   level?: number; decimals?: number; unit?: string; buy?: number | null; sell?: number | null}
@@ -255,6 +257,7 @@ export const api = {
   simulate: (capital: number, market: string, follow = true, risk = 1) =>
     call<SimResult>(`/api/simulate?capital=${Math.round(capital)}&market=${market}&follow=${follow}&risk=${risk}`),
   kondisi: () => call<Kondisi>('/api/kondisi'),
+  mt5: () => call<Mt5View>('/api/mt5'),
   riset: () => call<Riset>('/api/riset'),
   setProfile: (profile: RiskProfile) => call<{profile: RiskProfile}>('/api/profile', {method: 'POST', body: JSON.stringify({profile})}),
   stockbitSession: (value: string) => call('/api/stockbit/session', {method: 'POST', body: JSON.stringify({value})}),
