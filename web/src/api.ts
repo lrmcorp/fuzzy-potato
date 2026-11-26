@@ -165,6 +165,7 @@ export interface KursRate {key: string; name: string; price: number; src: SrcInf
 export interface KursInfo {usd: KursRate | null; cny: KursRate | null;
   drivers: {key: string; label: string; value: number; unit: string; push: number; why: string}[];
   peers: {key: string; name: string; chg1m: number}[];
+  usdt_idr?: {price: number; chg1d: number | null; at: number; gap: number | null} | null;
   news: {title: string; url: string; sources: string[]; impact?: string; published_at: number}[]}
 export interface MarketCond {market: string; index: string; risk: {key: string; label: string};
   dd: {d5: number; d15: number; d25: number; ages: number[]};
@@ -173,6 +174,9 @@ export interface MarketCond {market: string; index: string; risk: {key: string; 
   exposure: {cap: number; posture: string; why: string[]}; source: string}
 export interface CryptoCond {score: number | null; zone?: string; parts: Record<string, number | null>; weights: Record<string, number>;
   drawdown?: number | null; funding?: number | null; dominance?: number | null; dominance_days?: number;
+  alt_basis?: string; oi_info?: {oi_chg: number; px_chg: number; days: number} | null; oi_days?: number;
+  macro?: Record<string, number | null> | null; oi_now?: Record<string, number> | null;
+  idr?: {at: number; items: Partial<Record<'BTC' | 'ETH' | 'USDT', {last: number; chg1d: number | null; spark: number[]}>>} | null;
   sources?: {funding: string | null; dominance: string | null; at: number | null;
     tried: {funding: {source: string; ok: boolean; error?: string}[]; dominance: {source: string; ok: boolean; error?: string}[]}}}
 export interface Kondisi {ID: MarketCond | null; US: MarketCond | null; crypto: CryptoCond}

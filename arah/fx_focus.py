@@ -146,6 +146,14 @@ def summary_sentence(v: dict, drv: list[dict], unit: str) -> str:
     return head
 
 
+def _usdt(db: DB, usd_price: float | None) -> dict | None:
+    it = ((db.get("indodax") or {}).get("items") or {}).get("USDT")
+    if not it:
+        return None
+    return {"price": it["last"], "chg1d": it.get("chg1d"), "at": (db.get("indodax") or {}).get("at"),
+            "gap": (it["last"] / usd_price - 1) * 100 if usd_price else None}
+
+
 def focus(db: DB) -> dict:
     usd = rate_view(db, "USDIDR")
     cny = rate_view(db, "CNYIDR")
@@ -168,5 +176,7 @@ def focus(db: DB) -> dict:
         "cny": cny and {**cny, "sentence": summary_sentence(cny, [], "Yuan terhadap rupiah"), "parts": cny_parts},
         "drivers": drv, "peers": peers, "news": _news(db),
         "usd_quote": quote_info(db, BY_KEY["USDIDR"]),
+        # USDT on Indodax: the dollar as Indonesians pay for it on a crypto exchange, beside the market rate.
+        "usdt_idr": _usdt(db, usd["price"] if usd else None),
     }
 

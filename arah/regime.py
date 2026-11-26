@@ -214,7 +214,8 @@ def market_condition(db: DB, market: str = "ID") -> dict | None:
 
 # ---------- crypto regime
 
-CRYPTO_WEIGHTS = {"trend": 25, "alt": 20, "dominance": 15, "funding": 15, "drawdown": 15, "momentum": 10}
+# "oi" (open interest against price, from Hyperliquid) is ARAH's addition; the rest are the original six.
+CRYPTO_WEIGHTS = {"trend": 25, "alt": 20, "dominance": 15, "funding": 15, "drawdown": 15, "momentum": 10, "oi": 10}
 CRYPTO_ZONES = [(80, "Risk-on kuat"), (60, "Sehat"), (40, "Netral"), (20, "Melemah"), (0, "Risk-off")]
 
 
@@ -265,10 +266,15 @@ def _dominance_score(series: list[float], btc_up: bool) -> float | None:
     return 20.0 if rising else 40.0
 
 
-def crypto_score(btc: np.ndarray, eth: np.ndarray, funding: float | None, dominance: list[float]) -> dict:
+def crypto_score(btc: np.ndarray, eth: np.ndarray, funding: float | None, dominance: list[float],
+                 alt: float | None = None, oi: float | None = None) -> dict:
+    """alt: TOTAL3's share of TOTAL when a month of it is stored (else ETH against BTC stands in); oi: open interest
+    against price."""
     parts: dict[str, float | None] = {}
     parts["trend"] = _trend_score(btc)
-    if len(btc) > 60 and len(eth) > 60:
+    if alt is not None:
+        parts["alt"] = alt
+    elif len(btc) > 60 and len(eth) > 60:
         n = min(len(btc), len(eth))
         ratio = eth[-n:] / btc[-n:]
         parts["alt"] = 75.0 if ratio[-1] > np.mean(ratio[-50:]) else 35.0
@@ -282,6 +288,7 @@ def crypto_score(btc: np.ndarray, eth: np.ndarray, funding: float | None, domina
         parts["momentum"] = {0: 10.0, 1: 50.0, 2: 90.0}[up]
     else:
         parts["momentum"] = None
+    parts["oi"] = oi
     have = {k: v for k, v in parts.items() if v is not None}
     if not have:
         return {"score": None}
@@ -302,6 +309,12 @@ def _funding_binance(d) -> dict:
 def _funding_okx(d) -> dict:
     row = (d.get("data") or [{}])[0]
     return {row["instId"][:3]: float(row["fundingRate"])} if row.get("fundingRate") not in (None, "") else {}
+
+
+def _funding_hyperliquid(d) -> dict:
+    from .data.crypto_extra import parse_hyperliquid
+
+    return {c: v["funding"] * 8 for c, v in parse_hyperliquid(d).items()}  # hourly -> per 8 hours
 
 
 def _funding_bybit(d) -> dict:
@@ -329,6 +342,7 @@ def _sources():
         ("Binance", [("https://fapi.binance.com/fapi/v1/premiumIndex", {})], _funding_binance),
         ("OKX", [("https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP", {}),
                  ("https://www.okx.com/api/v5/public/funding-rate?instId=ETH-USDT-SWAP", {})], _funding_okx),
+        ("Hyperliquid", [("https://api.hyperliquid.xyz/info", {}, {"type": "metaAndAssetCtxs"})], _funding_hyperliquid),
         ("Bybit", [("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT", {}),
                    ("https://api.bybit.com/v5/market/tickers?category=linear&symbol=ETHUSDT", {})], _funding_bybit),
     ]
@@ -355,8 +369,9 @@ async def refresh_crypto_inputs(db: DB, force: bool = False) -> dict:
         for name, calls, parse in funding_chain:
             try:
                 rates: dict = {}
-                for url, hdr in calls:
-                    r = await client.get(url, headers=hdr)
+                for call in calls:
+                    url, hdr = call[0], call[1]
+                    r = await (client.post(url, headers=hdr, json=call[2]) if len(call) > 2 else client.get(url, headers=hdr))
                     if r.status_code != 200:
                         raise RuntimeError(f"HTTP {r.status_code}")
                     rates |= parse(r.json())
@@ -402,12 +417,26 @@ def crypto_condition(db: DB) -> dict:
     f = db.get("crypto_funding") or {}
     src = db.get("btc_dominance_source") or "CoinGecko"
     dom = [x["v"] for x in (db.get("btc_dominance:" + src) or [])][-31:]
-    out = crypto_score(btc, eth, f.get("avg") if f and time.time() - f.get("at", 0) < 3 * 86400 else None, dom)
+    from .data.crypto_extra import alt_from_total3, oi_score
+
+    alt, alt_info = alt_from_total3(db.get("crypto_macro_hist") or [])
+    oi, oi_info = oi_score(db.get("crypto_oi_hist") or [])
+    out = crypto_score(btc, eth, f.get("avg") if f and time.time() - f.get("at", 0) < 3 * 86400 else None, dom, alt, oi)
+    out["alt_basis"] = "TOTAL3" if alt is not None else "ETH/BTC"
+    out["alt_info"], out["oi_info"] = alt_info, oi_info
+    m = db.get("crypto_macro") or {}
+    out["macro"] = {k: m.get(k) for k in ("TOTAL", "TOTAL2", "TOTAL3", "OTHERS", "BTC.D")} | {"at": m.get("at"),
+                    "days": len(db.get("crypto_macro_hist") or [])} if m else None
+    hl = db.get("hyperliquid") or {}
+    out["oi_now"] = {c: v["oi_usd"] for c, v in (hl.get("items") or {}).items()} or None
+    out["oi_days"] = len(db.get("crypto_oi_hist") or [])
+    ix = db.get("indodax") or {}
+    out["idr"] = {"at": ix.get("at"), "items": ix.get("items")} if ix else None
     out["funding"] = f.get("avg")
     out["dominance"] = dom[-1] if dom else None
     out["dominance_days"] = len(dom)
     srcs = db.get("crypto_sources") or {}
     out["sources"] = {"funding": f.get("source"), "dominance": src if dom else None, "at": srcs.get("at"),
                       "tried": {k: srcs.get(k, []) for k in ("funding", "dominance")}}
-    out["source"] = "Diadaptasi dari tradermonty/claude-trading-skills (MIT)"
+    out["source"] = "Diadaptasi dari tradermonty/claude-trading-skills (MIT) dan trawangan (Apache-2.0)"
     return out

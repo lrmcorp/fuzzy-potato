@@ -2,13 +2,40 @@
    plus the crypto regime. Methods adapted from tradermonty/claude-trading-skills (MIT). */
 import {api, type CryptoCond, type MarketCond} from './api';
 import {useLoad} from './hooks';
-import {Skeleton} from './ui';
+import {ChangeText, Skeleton, Sparkline} from './ui';
 
 const TONE: Record<string, 'green' | 'grey' | 'orange'> = {normal: 'green', waspada: 'grey', tinggi: 'orange', parah: 'orange'};
 const PART_NAME: Record<string, string> = {
   trend: 'Tren Bitcoin', alt: 'Ethereum dibanding Bitcoin', dominance: 'Dominasi Bitcoin', funding: 'Biaya leverage (funding)',
-  drawdown: 'Jarak dari puncak setahun', momentum: 'Momentum 30 hari',
+  drawdown: 'Jarak dari puncak setahun', momentum: 'Momentum 30 hari', oi: 'Open interest dibanding harga',
 };
+const usdBig = (x?: number | null) => (x == null ? '—' : x >= 1e12 ? `$${(x / 1e12).toLocaleString('id-ID', {maximumFractionDigits: 2})} T`
+  : `$${(x / 1e9).toLocaleString('id-ID', {maximumFractionDigits: x < 10e9 ? 2 : 0})} M`);
+const MACRO: [string, string][] = [['TOTAL', 'Semua kripto'], ['TOTAL2', 'Tanpa BTC'], ['TOTAL3', 'Tanpa BTC dan ETH'], ['OTHERS', 'Di luar 10 terbesar']];
+
+/** Crypto priced in rupiah on Indodax, the Indonesian exchange. */
+function IdrPrices({c}: {c: CryptoCond}) {
+  const items = c.idr?.items;
+  if (!items) return null;
+  return (
+    <>
+      <h3 className="hero-sub">Harga dalam Rupiah · Indodax</h3>
+      <ul className="idr-list">
+        {(['BTC', 'ETH', 'USDT'] as const).filter(k => items[k]).map(k => {
+          const it = items[k]!;
+          return (
+            <li key={k}>
+              <span className="idr-name"><b>1 {k}</b></span>
+              <span className="idr-spark"><Sparkline values={it.spark} label={`${k}/IDR 60 hari`} height={28} /></span>
+              <span className="idr-px"><b>Rp {Math.round(it.last).toLocaleString('id-ID')}</b>
+                <ChangeText value={it.chg1d} label="24 jam" /></span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
 
 /** The last 25 sessions as dots, distribution days marked; the newest on the right. */
 function DdStrip({ages}: {ages: number[]}) {
@@ -84,6 +111,26 @@ function CryptoCard({c}: {c: CryptoCond}) {
         <Bar key={k} label={`${PART_NAME[k] ?? k}${c.weights[k] ? ` · bobot ${c.weights[k]}%` : ' · belum ada data'}`} value={v} />
       ))}
       <p className="caption" style={{margin: 0}}>
+        Partisipasi altcoin dibaca dari {c.alt_basis === 'TOTAL3' ? 'porsi TOTAL3 terhadap TOTAL' : 'Ethereum dibanding Bitcoin (TOTAL3 aktif setelah 20 hari riwayat)'}.
+        {c.oi_info ? ` Open interest BTC ${c.oi_info.oi_chg >= 0 ? 'naik' : 'turun'} ${Math.abs(c.oi_info.oi_chg).toLocaleString('id-ID', {maximumFractionDigits: 1})}% sepekan, harga ${c.oi_info.px_chg >= 0 ? 'naik' : 'turun'} ${Math.abs(c.oi_info.px_chg).toLocaleString('id-ID', {maximumFractionDigits: 1})}%.`
+          : ` Open interest aktif setelah 8 hari riwayat (sekarang ${c.oi_days ?? 0}).`}
+      </p>
+      {c.macro && (
+        <>
+          <h3 className="hero-sub">Kapitalisasi pasar kripto</h3>
+          <dl className="vrows">
+            {MACRO.map(([k, lbl]) => (
+              <div key={k} className="vrow"><dt>{k} <span className="caption">{lbl}</span></dt><dd className="num">{usdBig(c.macro?.[k])}</dd><dd /></div>
+            ))}
+            <div className="vrow"><dt>BTC.D <span className="caption">porsi Bitcoin</span></dt>
+              <dd className="num">{c.macro['BTC.D'] != null ? `${c.macro['BTC.D'].toLocaleString('id-ID', {maximumFractionDigits: 1})}%` : '—'}</dd><dd /></div>
+            {c.oi_now && <div className="vrow"><dt>Open interest <span className="caption">BTC · ETH (Hyperliquid)</span></dt>
+              <dd className="num">{usdBig(c.oi_now.BTC)} · {usdBig(c.oi_now.ETH)}</dd><dd /></div>}
+          </dl>
+        </>
+      )}
+      <IdrPrices c={c} />
+      <p className="caption" style={{margin: 0}}>
         {c.drawdown != null && `Bitcoin ${Math.abs(c.drawdown).toLocaleString('id-ID', {maximumFractionDigits: 0})}% di bawah puncak setahun. `}
         Bagian tanpa data dilewati dan bobotnya dibagi ke bagian lain.
       </p>
@@ -109,7 +156,8 @@ export function KondisiPage({onAuth}: {onAuth: () => void}) {
       <CryptoCard c={k.data.crypto} />
       <p className="caption">
         Metode diadaptasi dari tradermonty/claude-trading-skills (lisensi MIT): hari distribusi dan follow-through day ala
-        William O'Neil, partisipasi pasar, dan rezim kripto. Dihitung dari data harian ARAH sendiri.
+        William O'Neil, partisipasi pasar, dan rezim kripto. Dihitung dari data harian ARAH sendiri. Harga Rupiah (Indodax),
+        open interest (Hyperliquid) dan indeks TOTAL/TOTAL3/OTHERS/BTC.D: ide dari trawangan (Apache-2.0), Kaleksanan Barqi Aji Massani.
       </p>
     </>
   );
