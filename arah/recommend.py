@@ -21,7 +21,7 @@ from .universe import BENCHMARK, BY_KEY, SECTOR, STOCKS, Asset
 
 log = logging.getLogger("arah.recommend")
 # Bumped when the verdict's words or shape change, so stored verdicts are recomputed on the next start.
-VERDICTS_V = 3
+VERDICTS_V = 4
 
 # Minimum average daily value traded, in the stock's own currency.
 MIN_VALUE = {"ID": 20e9, "US": 50e6}
@@ -47,6 +47,15 @@ def _growth(series: list[dict] | None) -> float | None:
     if not series or len(series) < 2 or not series[-2]["value"]:
         return None
     return (series[-1]["value"] / series[-2]["value"] - 1) * 100
+
+
+def dual_entry(e1: float, e2: float, stop: float, target1: float, w1: float = 0.5) -> dict:
+    """Two-step entry (idea from trawangan's trade plans): half now at E1, half on the pullback at E2. The blended
+    price is what the loss to the stop and the reward to target 1 are measured from."""
+    blended = e1 * w1 + e2 * (1 - w1)
+    risk = max(blended - stop, 1e-9)
+    return {"entries": [{"price": e1, "weight": w1}, {"price": e2, "weight": 1 - w1}], "blended": blended,
+            "rr_blended": round((target1 - blended) / risk, 1), "loss_blended": (stop / blended - 1) * 100}
 
 
 def evaluate(db: DB, asset: Asset, fund: dict, bench: dict | None, sbt: dict | None = None) -> dict | None:
@@ -170,7 +179,7 @@ def evaluate(db: DB, asset: Asset, fund: dict, bench: dict | None, sbt: dict | N
         "liquid": liquid, "p_up_1m": f.p_up, "range_1m": [f.q05, f.q95],
         "strengths": [t for _, t in strengths[:3]], "risks": [t for _, t in risks[:2]],
         "why": why, "plan": {"entry": [entry_lo, entry_hi], "stop": stop, "targets": [target1, target2],
-                             "rr": round((target1 - entry_hi) / risk_per, 1)},
+                             "rr": round((target1 - entry_hi) / risk_per, 1), **dual_entry(entry_hi, entry_lo, stop, target1)},
         "pe": pe, "pb": pb, "spark": s["spark"],
         "currency": "IDR" if asset.country == "ID" else "USD", "sector": SECTOR.get(asset.key),
         # Average value traded per day over the last 20 sessions, and what the smallest buy costs (1 lot = 100 shares

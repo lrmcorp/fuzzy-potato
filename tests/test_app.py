@@ -1043,3 +1043,28 @@ def test_trawangan_sources_parse_live_shapes_and_feed_the_crypto_score(db):
     db.set("crypto_oi_hist", oi)
     c = regime.crypto_condition(db)
     assert c["alt_basis"] == "TOTAL3" and c["parts"]["alt"] == 75.0 and c["parts"]["oi"] == 70.0 and "oi" in c["weights"]
+
+
+def test_claims_are_labelled_and_dual_entry_blends(db):
+    from arah import epistemic
+    from arah.recommend import dual_entry
+
+    text = ("IHSG turun 1,2% ke 5.311,36 hari ini. Asing jual bersih Rp 1,1 triliun, menandakan tekanan dari investor besar. "
+            "Rupiah bisa melemah lagi jika The Fed menahan bunga.")
+    got = epistemic.label(text)
+    assert [g["kind"] for g in got] == ["fakta", "inferensi", "spekulasi"]
+    assert got[0]["text"] == "IHSG turun 1,2% ke 5.311,36 hari ini."  # numbers with dots and commas stay whole
+    assert epistemic.classify("Oil prices will likely rise next week.") == "spekulasi"
+    assert epistemic.classify("The dollar weighs on the rupiah.") == "inferensi"
+
+    d = dual_entry(1000, 960, 900, 1150)
+    assert d["blended"] == 980 and [e["weight"] for e in d["entries"]] == [0.5, 0.5]
+    assert d["rr_blended"] == round((1150 - 980) / 80, 1) and abs(d["loss_blended"] - (900 / 980 - 1) * 100) < 1e-9
+
+    c = TestClient(create_app(Settings(password="", secret="k" * 32, openrouter_key="", claude_bin="/nonexistent"), db, background=False))
+    db.save_report("brief", {"headline": {"id": "x", "en": "x"},
+                             "countries": {"ID": {"summary": {"id": text, "en": "x"}, "events": [
+                                 {"what": {"id": "BI", "en": "BI"}, "effect": {"id": "Rupiah bisa menguat.", "en": "x"}}]}}})
+    desks = c.get("/api/feed?scope=ID").json()["desks"]
+    assert desks and [x["kind"] for x in desks[0]["claims"]] == ["fakta", "inferensi", "spekulasi"]
+    assert desks[0]["events"][0]["kind"] == "spekulasi"

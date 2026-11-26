@@ -110,6 +110,23 @@ function LotCalc({c}: {c: RecCard}) {
   );
 }
 
+/** "Masuk bertahap": two entries and the blended price the loss and R:R are measured from. */
+function DualEntry({c}: {c: RecCard}) {
+  const {num, pct} = useT();
+  const p = c.plan;
+  if (c.tag?.key !== 'bertahap' || !p.entries || p.blended == null) return null;
+  const d = c.decimals;
+  return (
+    <div className="dual" role="group" aria-label="Rencana masuk dua tahap">
+      <span className="caption">Masuk dua tahap</span>
+      <div className="dual-row"><b>E1</b><span>{num(p.entries[0].price, d)}</span><span className="caption">{Math.round(p.entries[0].weight * 100)}% sekarang</span></div>
+      <div className="dual-row"><b>E2</b><span>{num(p.entries[1].price, d)}</span><span className="caption">{Math.round(p.entries[1].weight * 100)}% bila turun ke sini</span></div>
+      <div className="dual-row"><b>Rata-rata</b><span>{num(p.blended, d)}</span>
+        <span className="caption">rugi maks {pct(p.loss_blended ?? 0, 1)} · risiko : hasil 1 : {num(p.rr_blended ?? 0, 1)}</span></div>
+    </div>
+  );
+}
+
 function PickActions({c, lot, setLot}: {c: RecCard; lot: boolean; setLot: (v: boolean) => void}) {
   return (
     <div className="chips" style={{alignItems: 'center'}}>
@@ -153,6 +170,7 @@ function PickRow({c, paused}: {c: RecCard; paused: boolean}) {
               <div className="pick-expand">
                 <div className="stack">
                   <Ruler c={c} />
+                  <DualEntry c={c} />
                   <PickActions c={c} lot={lot} setLot={setLot} />
                   {lot && <LotCalc c={c} />}
                 </div>
@@ -187,6 +205,7 @@ function PickCard({c, paused}: {c: RecCard; paused: boolean}) {
             <div><dt>Transaksi/hari</dt><dd>{compact(c.liquidity, c.currency)}</dd></div>
           </dl>
           <Ruler c={c} mini />
+          <DualEntry c={c} />
           <button type="button" className="btn btn-primary btn-block" onClick={() => openAlertSheet(c.key, {allPlan: true})}>Pasang 3 peringatan</button>
           <div className="chips">
             <button type="button" className="btn" aria-expanded={lot} onClick={() => setLot(!lot)}>Hitung lot</button>
