@@ -1008,3 +1008,38 @@ def test_sorotan_ai_pushes_what_matters_once_and_urgent_passes_quiet_hours(db, m
     # Without an AI provider the watch does nothing.
     none = Settings(password="", secret="k" * 32, openrouter_key="", claude_bin="/nonexistent")
     assert asyncio.run(sorotan.scan(db, none, send)) == []
+
+
+def test_trawangan_sources_parse_live_shapes_and_feed_the_crypto_score(db):
+    from arah import regime
+    from arah.data import crypto_extra as cx
+
+    # Shapes copied from the live APIs on 26 Nov 2026.
+    t = cx.parse_indodax_ticker({"ticker": {"buy": "1112417000", "high": "1130256000", "last": "1113493000", "low": "1071291000",
+                                            "server_time": 1795710737, "vol_idr": "20996842215"}})
+    assert t["last"] == 1113493000.0 and t["vol_idr"] == 20996842215.0
+    h = cx.parse_indodax_history([{"Time": 1, "Open": 1, "High": 1, "Low": 1, "Close": 1189264000, "Volume": "19.5"}])
+    assert h == [{"t": 1, "c": 1189264000.0}]
+    hl = [{"universe": [{"name": "BTC"}, {"name": "SOL"}, {"name": "ETH"}]},
+          [{"funding": "-0.000005857", "openInterest": "35173.14", "markPx": "60409.0"}, {"funding": "0", "openInterest": "1", "markPx": "1"},
+           {"funding": "0.00001", "openInterest": "662800.0", "markPx": "1684.7"}]]
+    p = cx.parse_hyperliquid(hl)
+    assert set(p) == {"BTC", "ETH"} and abs(p["BTC"]["oi_usd"] - 35173.14 * 60409.0) < 1
+    # Hyperliquid funding is per hour; the others are per 8 hours.
+    assert abs(regime._funding_hyperliquid(hl)["ETH"] - 0.00008) < 1e-12
+
+    m = cx.macro_from_global({"data": {"total_market_cap": {"usd": 2_000e9},
+                                       "market_cap_percentage": {"btc": 58.0, "eth": 10.0, "usdt": 8.0, "bnb": 3.0}}})
+    assert abs(m["TOTAL2"] - 840e9) < 1 and abs(m["TOTAL3"] - 640e9) < 1 and abs(m["OTHERS"] - 420e9) < 1 and m["BTC.D"] == 58.0
+
+    # TOTAL3's share rising over 20 days reads as alts joining in; OI and price both rising as a healthy trend.
+    rows = [{"TOTAL": 100.0, "TOTAL3": 30.0 + i * 0.1} for i in range(21)]
+    assert cx.alt_from_total3(rows)[0] == 75.0 and cx.alt_from_total3(rows[:10])[0] is None
+    oi = [{"BTC": 100.0 + i, "BTC_px": 50.0 + i} for i in range(8)]
+    assert cx.oi_score(oi)[0] == 70.0
+    assert cx.oi_score([{"BTC": 100.0 + i, "BTC_px": 50.0 - i} for i in range(8)])[0] == 25.0
+
+    db.set("crypto_macro_hist", rows)
+    db.set("crypto_oi_hist", oi)
+    c = regime.crypto_condition(db)
+    assert c["alt_basis"] == "TOTAL3" and c["parts"]["alt"] == 75.0 and c["parts"]["oi"] == 70.0 and "oi" in c["weights"]

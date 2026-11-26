@@ -19,7 +19,7 @@ from .config import BRIEF_SCHEDULE, DEFAULT_HORIZONS, WEEKLY_OUTLOOK, Settings
 from .data.bca import refresh_bca
 from .data.calendar import refresh_calendar
 from . import edge, notif, panel, push, regime, sorotan
-from .data import agenda_id
+from .data import agenda_id, crypto_extra
 from .data.calendar import upcoming
 from . import verdict_rules as rules
 from .data import sbterm
@@ -356,6 +356,7 @@ class Runtime:
         confirms a recovery: one message, with the new room for stocks."""
         try:
             await regime.refresh_crypto_inputs(self.db)
+            await crypto_extra.refresh(self.db)
         except Exception:
             log.exception("crypto inputs failed")
         for m in ("ID", "US"):

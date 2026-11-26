@@ -140,6 +140,12 @@ export function KursFocus({onAuth, pick}: {onAuth: () => void; pick?: string}) {
           ))}
         </div>
         <p className="caption" style={{margin: 0}}>Angka {cur}/IDR naik berarti rupiah melemah: Anda perlu lebih banyak rupiah untuk 1 {cur}.</p>
+        {which === 'usd' && k.data.usdt_idr && (
+          <p className="caption" style={{margin: 0}}>
+            Dolar di bursa kripto Indonesia (USDT di Indodax): <b>Rp {Math.round(k.data.usdt_idr.price).toLocaleString('id-ID')}</b>
+            {k.data.usdt_idr.gap != null && `, ${Math.abs(k.data.usdt_idr.gap).toLocaleString('id-ID', {maximumFractionDigits: 1})}% ${k.data.usdt_idr.gap >= 0 ? 'lebih mahal' : 'lebih murah'} dari kurs pasar`}.
+          </p>
+        )}
         <Converter key={which} rate={r.price} cur={cur} />
       </section>
 

@@ -700,3 +700,9 @@ th .term-pop, .num .term-pop { left: auto; right: 0; }
 .vs-s { background: var(--ink); } .vs-b { background: #B8C2D0; }
 .edge-reg { display: flex; flex-direction: column; gap: 2px; }
 .edge-card .tick { margin-right: 4px; }
+
+/* Kripto dalam Rupiah */
+.idr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.idr-list li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; min-height: 48px; border-top: 1px solid var(--divider); }
+.idr-px { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.idr-px .chg { font-size: var(--fs-caption); }
