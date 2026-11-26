@@ -84,7 +84,8 @@ export interface Brief {
 export interface RecCard {
   key: string; name: string; country: string; decimals: number; unit?: string; price: number; chg1d: number | null;
   strengths: L[]; risks: L[]; why: L; p_up_1m: number; pe: number | null; tag?: TagInfo | null; score?: number | null;
-  plan: {entry: [number, number]; stop: number; targets: [number, number]; rr: number}; spark: number[];
+  plan: {entry: [number, number]; stop: number; targets: [number, number]; rr: number;
+    entries?: {price: number; weight: number}[]; blended?: number; rr_blended?: number; loss_blended?: number}; spark: number[];
   currency?: 'IDR' | 'USD'; sector?: string | null; liquidity?: number | null; lot_size?: number; min_capital?: number;
   horizon_days?: number; held?: boolean;
 }
@@ -126,7 +127,9 @@ export interface StockVerdict {
 export interface Story {id: string; topic: string; country: string; title: string; source: string; url: string; published_at: number; outlets: number;
   sources?: string[]; impact?: 'positif' | 'negatif' | 'netral'; tickers?: string[]}
 export interface Feed {scope: string; topics: string[]; items: Story[];
-  desks: {country: string; summary: L | null; mood: number | null; events: DeskEvent[]}[]}
+  desks: {country: string; summary: L | null; mood: number | null; claims?: Claim[]; events: (DeskEvent & {kind?: ClaimKind})[]}[]}
+export type ClaimKind = 'fakta' | 'inferensi' | 'spekulasi';
+export interface Claim {kind: ClaimKind; text: string}
 export interface TickerFeed {key: string; items: Story[]; posts: NonNullable<SbTerminal['stream']>}
 export interface History {key: string; range: string; decimals: number; unit: string; bars: Bar[]}
 export interface PushInfo {key: string; devices: number; last: {at: number; title: string; sent: number} | null}

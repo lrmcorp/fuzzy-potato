@@ -1,6 +1,6 @@
 import {useMemo, useState} from 'react';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {api, type Story} from './api';
+import {api, type Claim, type ClaimKind, type Story} from './api';
 import {Async, ChipBar} from './components';
 import {useLoad} from './hooks';
 import {useT, type Key} from './i18n';
@@ -28,6 +28,26 @@ function Sources({s}: {s: Story}) {
   if (!names.length) return <span>—</span>;
   const shown = names.slice(0, 3).join(', ');
   return <span>{names.length > 1 ? `${names.length} media: ` : ''}{shown}{names.length > 3 ? ` +${names.length - 3}` : ''}</span>;
+}
+
+const CLAIM = {fakta: 'FAKTA', inferensi: 'INFERENSI', spekulasi: 'SPEKULASI'} as const;
+const CLAIM_HELP = {
+  fakta: 'Data atau kejadian yang tercatat.',
+  inferensi: 'Tafsiran: apa arti fakta itu.',
+  spekulasi: 'Dugaan tentang yang mungkin terjadi.',
+} as const;
+
+function ClaimTag({kind}: {kind: ClaimKind}) {
+  return <span className={`claim claim-${kind}`} title={CLAIM_HELP[kind]}>{CLAIM[kind]}</span>;
+}
+
+/** Each sentence of the AI's summary with what kind of claim it is (idea from trawangan). */
+function Claims({items}: {items: Claim[]}) {
+  return (
+    <ul className="claims">
+      {items.map((c, i) => <li key={i}><ClaimTag kind={c.kind} /><span>{c.text}</span></li>)}
+    </ul>
+  );
 }
 
 export function StoryList({items, empty}: {items: Story[]; empty: string}) {
@@ -79,9 +99,9 @@ export function NewsPage({onAuth, scope: first}: {onAuth: () => void; scope?: st
             {!topic && d.desks.map(dk => (
               <section key={dk.country} className="desk">
                 <h2 className="label">{t('desk_says', {c: t(`c_${dk.country}` as Key)})}</h2>
-                <p className="verdict">{l(dk.summary)}</p>
+                {dk.claims?.length ? <Claims items={dk.claims} /> : <p className="verdict">{l(dk.summary)}</p>}
                 {dk.events.slice(0, 3).map((e, i) => (
-                  <p key={i} className="desk-ev"><strong>{l(e.what)}</strong> {l(e.effect)}</p>
+                  <p key={i} className="desk-ev"><strong>{l(e.what)}</strong> {e.kind && <ClaimTag kind={e.kind} />}{l(e.effect)}</p>
                 ))}
               </section>
             ))}
